@@ -1,6 +1,6 @@
 // Ordered along the drawn line: north to south on the European side, then across the Bosphorus.
 // Coordinates are approximate (OpenStreetMap) and only rank stores by distance.
-// mx/my place each store on the stylised halftone map (src/halftone.js, 1000 × 520 units).
+// mx/my place each store on the stylised Istanbul map (src/App.jsx, 1000 × 520 units).
 export const stores = [
   {id:'istinyepark', mx:520, my:150, short:'İstinyePark', name:'İstinyePark AVM', side:'avrupa', street:'Pınar Mah. İstinye Bayırı Cad. No:73', area:'İstinye Park AVM, Sarıyer / İstanbul', open:'10:00', close:'22:00', lat:41.1103, lng:29.0326, maps:'Vodafone+İstinyePark+AVM+Sarıyer+İstanbul'},
   {id:'ozdilekpark', mx:474, my:205, short:'ÖzdilekPark', name:'ÖzdilekPark AVM', side:'avrupa', street:'Esentepe Mah. Dede Korkut Sok. No:15', area:'ÖzdilekPark AVM, Şişli / İstanbul', open:'10:00', close:'22:00', lat:41.0773, lng:29.0110, maps:'Vodafone+ÖzdilekPark+AVM+Esentepe+Şişli+İstanbul'},

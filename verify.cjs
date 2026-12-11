@@ -31,7 +31,9 @@ async function settle(page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));
+    // A view timeline settles at the current scroll position. Waiting on its
+    // finished promise would block until the visitor scrolls past the section.
+    await Promise.all(document.getAnimations().filter(a=>a.timeline===document.timeline&&a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));
   });
 }
 
@@ -40,6 +42,83 @@ function watchErrors(page, errors) {
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   page.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`);});
 }
+
+// Check real GPU draws when available, and force the no-WebGL path on touch.
+// This also exercises JS-only scroll motion in a browser with no 3D support.
+async function checkScroll(browser, errors, mobile) {
+  const page = await browser.newPage({viewport:mobile ? {width:390,height:844} : {width:1440,height:920},hasTouch:mobile});
+  watchErrors(page, errors);
+  const sceneRequests = [];
+  page.on('request', request => {
+    if (request.url().includes('/assets/scenes-')) sceneRequests.push(request.url());
+  });
+  await page.addInitScript(disable => {
+    if (disable) {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type,...args) {
+        return type === 'webgl2' ? null : get.call(this,type,...args);
+      };
+    } else if (window.WebGL2RenderingContext) {
+      const proto = WebGL2RenderingContext.prototype;
+      const draw = proto.drawElements;
+      proto.drawElements = function(...args) {
+        this.canvas.draws = (this.canvas.draws || 0) + 1;
+        return draw.apply(this,args);
+      };
+    }
+  }, mobile);
+  await page.goto(base);
+  await page.waitForSelector('.menu-toggle',{state:'attached'});
+  await page.evaluate(()=>document.fonts.ready);
+  assert.equal(sceneRequests.length,0,'Three.js is not required for the opening');
+  const renderers = [];
+  for (const scene of ['city','mood','call']) {
+    const sel = '.sculpture-' + scene;
+    const stage = page.locator(sel);
+    await stage.evaluate(e=>scrollBy({top:e.getBoundingClientRect().top-innerHeight*.28,behavior:'instant'}));
+    await page.waitForFunction(sel=>document.querySelector(sel).style.getPropertyValue('--travel') !== '',sel);
+    await stage.evaluate(e=>Promise.all([...e.querySelectorAll('img')].map(img=>img.decode())));
+    if (scene === 'mood') await page.waitForFunction(()=>['3d','svg'].includes(document.querySelector('.fb-face').dataset.phone));
+    await page.waitForFunction(sel=>document.querySelector(sel).dataset.render!=='loading',sel);
+    if (sceneRequests.length) assert.equal(await stage.getAttribute('data-render'),'webgl');
+    const state = await stage.evaluate(e=>({
+      mode:e.dataset.render,draws:e.querySelector('.ribbon').draws || 0,travel:e.style.getPropertyValue('--travel'),
+      foreground:getComputedStyle(e.lastElementChild).transform,
+    }));
+    renderers.push(state.mode);
+    const gpu = state.mode === 'webgl';
+    if (gpu) assert.ok(state.draws>0,'Three.js rendered geometry');
+    else assert.equal(await stage.locator('.orbit img').evaluate(e=>getComputedStyle(e).opacity),'1');
+    await page.evaluate(()=>scrollBy({top:132,behavior:'instant'}));
+    await page.waitForFunction(({sel,travel})=>document.querySelector(sel).style.getPropertyValue('--travel')!==travel,{sel,travel:state.travel});
+    assert.notEqual(await stage.evaluate(e=>getComputedStyle(e.lastElementChild).transform),state.foreground);
+    if (gpu) assert.ok(await stage.locator('.ribbon').evaluate(e=>e.draws)>state.draws,'Scrolling redraws the ribbon');
+    if (scene === 'city') {
+      await page.locator('.station .directions').nth(1).focus();
+      await page.waitForSelector('.pin.is-hot');
+      assert.equal(await page.locator('.pin.is-hot').textContent(),'2');
+      assert.equal(await page.locator('.map-caption').textContent(),'ÖzdilekPark');
+      assert.deepEqual(await page.locator('.pin').evaluateAll(es=>es.map(e=>e.getAttribute('href')).sort()),[...originalMaps].sort());
+    }
+    if (scene === 'call' && gpu) {
+      const lost = await stage.locator('.ribbon').evaluate(c=>{
+        const ext=c.getContext('webgl2').getExtension('WEBGL_lose_context');
+        if (ext) ext.loseContext();
+        return !!ext;
+      });
+      if (lost) await page.waitForSelector(sel+'[data-render="poster"]');
+    }
+  }
+  assert.equal(sceneRequests.length,renderers.includes('webgl') ? 1 : 0,'At most one shared module');
+  if (mobile) assert.deepEqual(renderers,['poster','poster','poster']);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(()=>[...document.querySelectorAll('.sculpture')].every(e=>e.dataset.render==='poster' && !e.style.getPropertyValue('--travel')));
+  await page.locator('.footer-legal a').click();
+  await page.waitForFunction(()=>scrollY===0);
+  await page.close();
+  return renderers;
+}
+
 
 // Status text for every station at a fixed Istanbul time (UTC+3).
 async function statusesAt(browser, utc, errors) {
@@ -141,6 +220,8 @@ async function checkFeedbackFunction() {
     await staticPage.close();
     result.withoutJavaScript={stores:6,hours:true,contactLinks:true,canonicalAndIndexing:true,feedbackForm:true};
 
+    result.scenes = {desktop:await checkScroll(browser,errors,false),mobileWithoutGL:await checkScroll(browser,errors,true)};
+
     // Geometry matrix: no overflow, clipped text, overlapping controls or missing art.
     const page=await browser.newPage({viewport:{width:1440,height:1000}});
     watchErrors(page,errors);
@@ -184,7 +265,11 @@ async function checkFeedbackFunction() {
       result.widths.push({width,overflow:false,clipping:false,storeRows:true,mapPins:true});
     }
     assert.equal(await page.locator('.hero-art img').evaluate(e=>getComputedStyle(e).animationName),'none');
-    result.reducedMotion={noHeroAnimation:true};
+    await page.locator('#geribildirim').scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.querySelector('.fb-face').dataset.phone==='svg');
+    assert.equal(await page.locator('.sculpture[data-render="poster"]').count(),3);
+    assert.equal(await page.evaluate(()=>performance.getEntriesByType('resource').filter(e=>e.name.includes('/assets/scenes-')).length),0);
+    result.reducedMotion={noHeroAnimation:true,noSceneDownload:true};
 
     // Page load: hydrated React, intro animation, brand and content invariants.
     await page.setViewportSize({width:1440,height:1000});
@@ -301,8 +386,7 @@ async function checkFeedbackFunction() {
       await fbPage.route('**/api/geribildirim',route=>{posted.push(route.request().postDataJSON());route.fulfill({status:200,contentType:'application/json',body:'{"ok":true}'});});
       await fbPage.goto(base);
       await settle(fbPage);
-      // Near its section the face settles on the 3D phone (a taller box) or stays the SVG. The form is used after that
-      // decision; a jump straight to the button could otherwise click while the box grows.
+      // Wait for the interactive phone or its accessible layout's SVG replacement.
       await fbPage.locator('.fb-face').scrollIntoViewIfNeeded();
       await fbPage.waitForFunction(()=>['3d','svg'].includes(document.querySelector('.fb-face').dataset.phone));
       (result.faceRenderer??={})[viewport.width]=await fbPage.locator('.fb-face').getAttribute('data-phone');
@@ -327,6 +411,13 @@ async function checkFeedbackFunction() {
       assert.equal(await fbPage.evaluate(()=>document.activeElement.className),'fb-done');
       await settle(fbPage);
       await fbPage.screenshot({path:`${output}/zanes-feedback-${viewport.width}-${name}.png`});
+      assert.equal(await fbPage.locator('.delivery-store').textContent(),'Akasya');
+      assert.ok(await fbPage.locator('.delivered').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
+      await fbPage.locator('.fb-done button').click();
+      await fbPage.waitForSelector('.fb-form');
+      assert.equal(await fbPage.locator('.fb-form input:checked').count(),0);
+      assert.equal(await fbPage.locator('.fb-form textarea').inputValue(),'');
+      assert.equal(posted.length,1);
       await fbContext.close();
     }
     // A failed post keeps the answers; network errors are expected here, so only script errors count.
@@ -350,7 +441,7 @@ async function checkFeedbackFunction() {
     await settle(touchPage);
     assert.equal(await touchPage.locator('.menu-toggle').getAttribute('aria-expanded'),'false');
     assert.equal(await touchPage.locator('#mobile-menu').isVisible(),false,'Closed menu links are out of reach');
-    for (const selector of ['.menu-toggle','.btn:visible','.nav-phone','.service > button','.directions','.rate-stop','.chip-face']) {
+    for (const selector of ['.menu-toggle','.btn:visible','.nav-phone','.service > button','.directions','.map .pin','.rate-stop','.chip-face']) {
       const heights=await touchPage.locator(selector).evaluateAll(es=>es.map(e=>e.getBoundingClientRect().height));
       assert.ok(heights.length>0 && heights.every(h=>h>=44),`${name} ${selector} tap target under 44px`);
     }

@@ -16,12 +16,11 @@ const {renderToString} = require('react-dom/server');
 
   const assetUrl = file => '/' + path.relative(dist, path.resolve(__dirname, file)).split(path.sep).join('/');
 
-  // The 3D phone of the feedback section (three.js) is built first, as an ES module of its own. The page's script stays
-  // the one classic deferred bundle it always was: it only knows the phone's fingerprinted URL and fetches it with
-  // import() when that section comes near (src/Feedback.jsx), so the first page load carries no three.js.
-  const phone = await esbuild.build({
+  // One fingerprinted module for the scroll sculptures and the interactive phone.
+  // The prerendered page and the first frame don't need to download Three.js.
+  const scenes = await esbuild.build({
     absWorkingDir: __dirname,
-    entryPoints: {phone3d: 'src/phone3d.js'},
+    entryPoints: {scenes: 'src/scenes.js'},
     outdir: 'dist',
     entryNames: 'assets/[name]-[hash]',
     format: 'esm',
@@ -32,8 +31,8 @@ const {renderToString} = require('react-dom/server');
     define: {'process.env.NODE_ENV': '"production"'},
     logLevel: 'info',
   });
-  const phoneJs = assetUrl(Object.keys(phone.metafile.outputs)[0]);
-  const onDemandPhone = {name: 'on-demand-phone', setup(build) { build.onResolve({filter: /\/phone3d\.js$/}, () => ({path: phoneJs, external: true})); }};
+  const scenesJs = assetUrl(Object.keys(scenes.metafile.outputs)[0]);
+  const onDemandScenes = {name: 'on-demand-scenes', setup(build) { build.onResolve({filter: /\/scenes\.js$/}, () => ({path: scenesJs, external: true})); }};
 
   const client = await esbuild.build({
     absWorkingDir: __dirname,
@@ -42,7 +41,7 @@ const {renderToString} = require('react-dom/server');
     entryNames: 'assets/[name]-[hash]',
     bundle: true,
     external: ['/assets/*'],
-    plugins: [onDemandPhone],
+    plugins: [onDemandScenes],
     minify: true,
     metafile: true,
     sourcemap: false,
@@ -59,7 +58,7 @@ const {renderToString} = require('react-dom/server');
     format: 'cjs',
     bundle: true,
     external: ['react', 'react-dom'],
-    plugins: [onDemandPhone],
+    plugins: [onDemandScenes],
     define: {'process.env.NODE_ENV': '"production"'},
   });
   const App = require('./.build/app.cjs').default;
@@ -83,7 +82,7 @@ const {renderToString} = require('react-dom/server');
     '  Cache-Control: public, max-age=31536000, immutable',
     css,
     '  Cache-Control: public, max-age=31536000, immutable',
-    phoneJs,
+    scenesJs,
     '  Cache-Control: public, max-age=31536000, immutable',
     '',
   ].join(String.fromCharCode(10));

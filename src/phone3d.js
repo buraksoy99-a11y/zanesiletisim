@@ -1,23 +1,23 @@
-// The feedback face on the screen of a 3D phone (three.js). Feedback.jsx loads this file on demand, after it has
+// The feedback face on the screen of a 3D phone (three.js). Face.jsx loads this file on demand, after it has
 // a working WebGL context; nothing in the main bundle imports it, so the page never waits for three.js.
 // Everything here is decorative: the SVG face stays in the page as the fallback.
 import {
   BackSide, BufferGeometry, CanvasTexture, CapsuleGeometry, CircleGeometry, DirectionalLight, ExtrudeGeometry, Float32BufferAttribute,
-  Group, HemisphereLight, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
+  Group, HemisphereLight, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera,
   RingGeometry, Scene, ShaderMaterial, Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer, setConsoleFunction,
 } from 'three';
 
 const TAU = Math.PI * 2;
-const RED = '#e60000', PAPER = '#f6f4ef', WATER = '#1f5f7a';
+const RED = '#e60000', WATER = '#1f5f7a';
 // World units: the phone is 2 tall. Its screen shows a 250-unit-wide window of the SVG face plane (viewBox 0 0 320 320),
-// so every face coordinate below is the same number as in Feedback.jsx.
+// so every face coordinate below is the same number as in Face.jsx.
 const PHONE = {w:1.09, h:2, r:.2, d:.15, fillet:.045};
 const SCREEN = {w:1, h:1.91, r:.16};
 const U = SCREEN.w / 250;
 const VIEW = {x:35, y:182 - SCREEN.h / U / 2, w:250, h:SCREEN.h / U};
 const FOV = 26;
 // Resting pose (radians) and what each mood adds: pitch, roll, lift. Sad droops, happy leans back.
-const REST = {yaw:.24, pitch:-.03, roll:.02};
+const REST = {yaw:-.38, pitch:.035, roll:-.16};
 const POSE = {idle:[0, 0, 0], 1:[.1, -.035, -.03], 2:[.05, -.02, -.012], 3:[0, 0, 0], 4:[-.03, .015, .008], 5:[-.06, .03, .02]};
 const CLOUD = {x:.36, y:.96, z:.3, size:1.3};
 
@@ -57,15 +57,6 @@ function settle(s, dt, stiffness = 70, damping = 13) {
   s.speed += ((s.target - s.value) * stiffness - s.speed * damping) * dt;
   s.value += s.speed * dt;
   return Math.abs(s.target - s.value) > 4e-4 || Math.abs(s.speed) > 4e-3;
-}
-
-function rng(seed) {
-  return () => {
-    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
-    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
 }
 
 function roundedRect(w, h, r) {
@@ -118,7 +109,7 @@ function screenGeometry() {
   return geometry;
 }
 
-// The heart of Feedback.jsx (HEART path), puffed up.
+// The heart of Face.jsx (HEART path), puffed up.
 function heartGeometry() {
   const k = .0088, x = v => v * k, y = v => (7 - v) * k, shape = new Shape();
   shape.moveTo(x(0), y(4));
@@ -131,84 +122,56 @@ function heartGeometry() {
   return geometry;
 }
 
-function puff(o, x, y, r, alpha) {
-  const gradient = o.createRadialGradient(x, y, 0, x, y, r);
-  gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
-  gradient.addColorStop(1, 'rgba(255,255,255,0)');
-  o.fillStyle = gradient;
-  o.beginPath();
-  o.arc(x, y, r, 0, TAU);
-  o.fill();
-}
-
-// The screen's wallpaper: paper white with a low cloud bank in newsprint dots (the print of src/halftone.js) and a
-// faint grain. Painted once per size; the face is drawn over a copy of it.
-function paintPaper(canvas) {
-  const w = canvas.width, h = canvas.height, c = canvas.getContext('2d'), random = rng(11);
-  c.fillStyle = PAPER;
+// The screen is painted at device resolution, separately from the animated face.
+function paintGlass(canvas) {
+  const w = canvas.width, h = canvas.height, c = canvas.getContext('2d');
+  const silk = c.createLinearGradient(.16 * w, 0, w, h);
+  for (const [at, color] of [[0,'#ffe4e5'],[.16,'#ff6a70'],[.36,'#fa1628'],[.66,'#c30314'],[1,'#560010']]) silk.addColorStop(at,color);
+  c.fillStyle = silk;
   c.fillRect(0, 0, w, h);
-  const q = 4, ow = Math.ceil(w / q), oh = Math.ceil(h / q), off = document.createElement('canvas');
-  off.width = ow;
-  off.height = oh;
-  const o = off.getContext('2d', {willReadFrequently:true});
-  o.fillStyle = '#000';
-  o.fillRect(0, 0, ow, oh);
-  o.globalCompositeOperation = 'lighter';
-  const band = o.createLinearGradient(0, oh * .8, 0, oh);
-  band.addColorStop(0, 'rgba(255,255,255,0)');
-  band.addColorStop(1, 'rgba(255,255,255,.34)');
-  o.fillStyle = band;
-  o.fillRect(0, 0, ow, oh);
-  for (let i = 0; i < 6; i++) puff(o, (i + .15 + random() * .7) / 6 * ow, oh * (.9 + random() * .09), ow * (.15 + random() * .13), .2 + random() * .16);
-  const light = o.getImageData(0, 0, ow, oh).data, cell = w / VIEW.w * 5.2, radius = cell * .58;
-  c.fillStyle = 'rgba(230,0,0,.5)';
-  c.beginPath();
-  for (let y = cell / 2, row = 0; y < h + cell; y += cell * .866, row++) for (let x = (row % 2) * cell / 2; x < w + cell; x += cell) {
-    const value = Math.min(.62, light[(Math.min(oh - 1, Math.round(y / q)) * ow + Math.min(ow - 1, Math.round(x / q))) * 4] / 255);
-    if (value < .05) continue;
-    const r = radius * Math.sqrt(value);
-    c.moveTo(x + r, y);
-    c.arc(x, y, r, 0, TAU);
+  for (const sign of [-1, 1]) {
+    c.save();
+    if (sign < 0) c.setTransform(-1, 0, 0, -1, w, h);
+    const sheen = c.createLinearGradient(0, h * .76, w * .25, h);
+    sheen.addColorStop(0, '#ffccd060');
+    sheen.addColorStop(.25, '#ff3740');
+    sheen.addColorStop(.64, '#e0000b');
+    sheen.addColorStop(1, '#76000e');
+    c.fillStyle = sheen;
+    c.strokeStyle = '#ffdedfcc';
+    c.lineWidth = .004 * w;
+    c.beginPath();
+    c.moveTo(-1, h * .88);
+    c.bezierCurveTo(.3*w, h * .62, w * .71, h * .87, w + 1, h * .58);
+    c.lineTo(w + 1, h + 1);
+    c.lineTo(-1, h + 1);
+    c.fill();
+    c.stroke();
+    c.restore();
   }
-  c.fill();
-  // Grain: one speck per two texture pixels, barely there.
-  off.width = Math.ceil(w / 2);
-  off.height = Math.ceil(h / 2);
-  const grain = o.createImageData(off.width, off.height);
-  for (let i = 0; i < grain.data.length; i += 4) { grain.data[i] = 70; grain.data[i + 1] = 40; grain.data[i + 2] = 30; grain.data[i + 3] = random() * 20; }
-  o.putImageData(grain, 0, 0);
-  c.drawImage(off, 0, 0, w, h);
 }
 
-// A drop shadow printed in halftone dots on the "wall" behind the phone.
-const shadowVertex = 'varying vec2 vPlace; void main() { vPlace = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-const shadowFragment = `
-uniform vec2 uCentre; uniform vec2 uHalf; uniform float uRound; uniform float uBlur; uniform float uCell; uniform float uPixel; uniform vec3 uInk; uniform float uAlpha;
-varying vec2 vPlace;
-float shade(vec2 p) {
-  vec2 q = abs(p - uCentre) - uHalf + uRound;
-  return 1.0 - smoothstep(-uBlur, uBlur, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRound);
+// Polished metal with a pair of softbox highlights along the curved sides.
+function frameMetal() {
+  return new ShaderMaterial({
+    vertexShader:`varying vec3 n; void main(){
+      n = normalMatrix * normal;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+    }`,
+    fragmentShader:`varying vec3 n; void main(){
+      vec3 r = reflect(vec3(0.,0.,-1.), normalize(n));
+      float band = .62 + .35 * sin(7. * r.x + 4. * r.y);
+      float v = band + .4 * smoothstep(.4,.64,r.y) - .18 * r.z;
+      gl_FragColor = vec4(vec3(.98,.97,1.) * v,1.);
+    }`,
+  });
 }
-void main() {
-  vec2 g = vPlace / uCell;
-  float row = floor(g.y / 0.866), cover = 0.0;
-  for (int j = -1; j <= 2; j++) {
-    float r = row + float(j), shift = mod(r, 2.0) * 0.5, column = floor(g.x - shift);
-    for (int i = -1; i <= 2; i++) {
-      vec2 spot = vec2(column + float(i) + shift, r * 0.866);
-      float light = shade(spot * uCell), radius = 0.6 * sqrt(light);
-      cover = max(cover, step(0.05, light) * (1.0 - smoothstep(radius - uPixel, radius + uPixel, distance(g, spot))));
-    }
-  }
-  gl_FragColor = vec4(uInk, uAlpha * cover);
-}`;
 
 export function createPhone({canvas, gl, host, faces, props:initial, onReady, onFail}) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)'), hover = matchMedia('(hover: hover)');
   const trash = [], keep = thing => { trash.push(thing); return thing; };
   let props = {...initial};
   let dead = false, ready = false, broken = false, dirty = true, raf = 0, last = 0, clock = 0, scale = 100;
-  const centre = {x:0, y:0};
 
   const renderer = new WebGLRenderer({canvas, context:gl, antialias:true, alpha:true});
   renderer.setClearColor(0x000000, 0);
@@ -226,7 +189,10 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
   const phone = new Group();
   scene.add(phone);
   const dark = keep(new MeshStandardMaterial({color:0x17171a, roughness:.36, metalness:.45}));
-  phone.add(new Mesh(keep(bodyGeometry(PHONE)), dark));
+  phone.add(new Mesh(keep(bodyGeometry(PHONE)), keep(frameMetal())));
+  const bezel = new Mesh(keep(new ShapeGeometry(roundedRect(1.058, 1.973, .187), 14)), dark);
+  bezel.position.z = PHONE.d / 2 + .0005;
+  phone.add(bezel);
   const face = {canvas:document.createElement('canvas'), paper:document.createElement('canvas'), key:''};
   const pen = face.canvas.getContext('2d');
   const texture = keep(new CanvasTexture(face.canvas));
@@ -315,17 +281,9 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
     hearts.add(heart);
   });
 
-  const shadowMaterial = keep(new ShaderMaterial({transparent:true, depthWrite:false, vertexShader:shadowVertex, fragmentShader:shadowFragment, uniforms:{
-    uCentre:{value:[.13, -.12]}, uHalf:{value:[PHONE.w / 2, PHONE.h / 2]}, uRound:{value:PHONE.r}, uBlur:{value:.17}, uCell:{value:.02}, uPixel:{value:.1}, uInk:{value:[.114, .024, .024]}, uAlpha:{value:.2},
-  }}));
-  const shadow = new Mesh(keep(new PlaneGeometry(3.4, 3.6)), shadowMaterial);
-  shadow.position.z = -.5;
-  shadow.renderOrder = -1;
-  scene.add(shadow);
-
   // Animated state. Times are on a clock that only runs while the phone is on screen.
   let shape = faces[props.mood].slice(), morph = null;
-  let wakeAt = null, winkAt = null, burstAt = null, heartsAt = null, ringLevel = 0, ringPhase = 0, cloudLevel = 0, rainLevel = 0;
+  let moodAt = 0, wakeAt = null, winkAt = null, burstAt = null, heartsAt = null, ringLevel = 0, ringPhase = 0, cloudLevel = 0, rainLevel = 0;
   const look = {x:0, y:0, toX:0, toY:0}, tilt = {x:0, y:0}, pointer = {x:0, y:0, fresh:false};
   const yaw = spring(REST.yaw - .75), pitch = spring(REST.pitch), roll = spring(REST.roll), lift = spring(-.12);
 
@@ -342,7 +300,7 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
       c.beginPath(); c.arc(160, 182, 106, 0, TAU); c.fill();
       if (v.draw <= 0) return;
       // The outline draws itself in from the left, over the top: the SVG's stroke-dashoffset.
-      c.strokeStyle = '#000'; c.lineWidth = 12; c.lineCap = 'butt';
+      c.strokeStyle = '#ffedf1'; c.lineWidth = 5; c.lineCap = 'butt';
       c.beginPath(); c.arc(160, 182, 106, Math.PI, Math.PI + TAU * Math.min(1, v.draw));
       if (v.draw >= 1) c.closePath();
       c.stroke();
@@ -373,7 +331,7 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
     if (v.wake < 1) {
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1 - v.wake;
-      c.fillStyle = '#0c0c0e';
+      c.fillStyle = '#ff7379';
       c.fillRect(0, 0, face.canvas.width, face.canvas.height);
     }
     texture.needsUpdate = true;
@@ -386,9 +344,9 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
     const still = motion.matches, mood = props.mood;
     let busy = false;
     clock += dt;
-    if (wakeAt === null && props.revealed && !still) wakeAt = clock;
+    if (wakeAt === null && (props.revealed || props.onScreen) && !still) wakeAt = clock;
     const since = still ? 9 : wakeAt === null ? -1 : clock - wakeAt, awake = since >= 0;
-    if (awake && since < 1.5) busy = true;
+    if (awake && since < 2) busy = true;
 
     if (morph) {
       const t = still ? 1 : clamp01((clock - morph.at) / .52), eased = overshoot(t);
@@ -398,7 +356,7 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
 
     if (pointer.fresh) {
       pointer.fresh = false;
-      const box = canvas.getBoundingClientRect(), dx = pointer.x - box.left - centre.x, dy = pointer.y - box.top - centre.y;
+      const box = canvas.getBoundingClientRect(), dx = pointer.x - box.left - box.width / 2, dy = pointer.y - box.top - box.height / 2;
       const distance = Math.hypot(dx, dy) || 1, reach = Math.min(7, distance * VIEW.w / (SCREEN.w * scale) / 40);
       look.toX = dx / distance * reach;
       look.toY = dy / distance * reach;
@@ -409,12 +367,15 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
     look.x += ((still ? 0 : look.toX) - look.x) * follow;
     look.y += ((still ? 0 : look.toY) - look.y) * follow;
 
-    // Blink every 5.4 s (eye-blink keyframes); the left eye winks once after a good rating is sent.
-    const phase = clock % 5.4 / 5.4;
+    if (Math.abs(look.toX - look.x) + Math.abs(look.toY - look.y) > .01) busy = true;
+
+    // Blink once (eye-blink keyframes); the left eye winks once after a good rating is sent.
+    const phase = Math.min(1, since / 2);
     const right = still || phase < .92 ? 1 : phase < .95 ? 1 - .9 * easeInOut((phase - .92) / .03) : .1 + .9 * easeInOut((phase - .95) / .05);
     let left = right;
     if (winkAt !== null && !still) {
       const t = (clock - winkAt - .5) / 1.1;
+      if (t < 1) busy = true;
       if (t >= 1) winkAt = null; else left = t < 0 ? 1 : t < .25 ? 1 - .9 * ease(t / .25) : t < .7 ? .1 : .1 + .9 * ease((t - .7) / .3);
     }
     paintFace({shape, wake:awake ? easeOut(clamp01(since / .45)) : 0, draw:awake ? drawEase(clamp01((since - .2) / 1.1)) : 0, feat:awake ? ease(clamp01((since - .95) / .5)) : 0, left, right, x:look.x, y:look.y});
@@ -430,10 +391,8 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
     }
     phone.rotation.set(pitch.value, yaw.value, roll.value);
     phone.position.y = lift.value;
-    shadowMaterial.uniforms.uCentre.value[0] = .13 + (yaw.value - REST.yaw) * .32;
-    shadowMaterial.uniforms.uCentre.value[1] = -.12 - (pitch.value - REST.pitch) * .32 + lift.value * .5;
 
-    const ringsOn = !still && awake && (mood === 4 || mood === 5);
+    const ringsOn = !still && awake && clock - moodAt < 2.6 && (mood === 4 || mood === 5);
     ringLevel = approach(ringLevel, ringsOn ? 1 : 0, dt / .25);
     if (ringsOn) ringPhase += dt / (mood === 5 ? 2.1 : 3.6);
     rings.visible = ringLevel > 0;
@@ -453,13 +412,14 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
     rainLevel = still ? +rainOn : approach(rainLevel, +rainOn, dt / .25);
     cloud.visible = cloudLevel > 0;
     if (cloud.visible) {
-      if (!still) busy = true;
+      const drift = !still && clock - moodAt < 3;
+      if (drift || !cloudOn) busy = true;
       cloud.scale.setScalar(Math.max(.001, overshoot(cloudLevel)) * CLOUD.size);
-      cloud.position.set(CLOUD.x + (still ? 0 : Math.sin(clock * TAU / 7.2) * .024), CLOUD.y + (1 - ease(cloudLevel)) * .12, CLOUD.z);
+      cloud.position.set(CLOUD.x + (!drift ? 0 : Math.sin(clock * TAU / 7.2) * .024), CLOUD.y + (1 - ease(cloudLevel)) * .12, CLOUD.z);
       drops.forEach((drop, k) => {
-        const p = still ? .28 + k * .14 : (clock / .9 + k * .26) % 1;
+        const p = !drift ? .28 + k * .14 : (clock / .9 + k * .26) % 1;
         drop.position.y = -.1 - p * .24;
-        drop.material.opacity = rainLevel * (still ? 1 : p < .25 ? p / .25 : 1 - (p - .25) / .75);
+        drop.material.opacity = rainLevel * (!drift ? 1 : p < .25 ? p / .25 : 1 - (p - .25) / .75);
         drop.visible = drop.material.opacity > .01;
       });
     }
@@ -498,51 +458,48 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
   function draw(dt = 0) {
     if (dead || !ready) return;
     const busy = step(dt);
-    if (!busy && !dirty) return;
+    if (!busy && !dirty && !dt) return;
     dirty = false;
     renderer.render(scene, camera);
     if (broken) fail();
+    return busy;
   }
   function frame(now) {
-    raf = requestAnimationFrame(frame);
-    const dt = last ? Math.min(.05, (now - last) / 1000) : 0;
+    raf = 0;
+    const dt = last ? Math.min(.05, (now - last) / 1000) : 1 / 60;
     last = now;
-    draw(dt);
+    if (draw(dt) && !dead) raf = requestAnimationFrame(frame);
+    else last = 0;
   }
 
   // Frames the phone inside the host box; the canvas itself is larger so confetti, hearts and the cloud have room.
   function layout() {
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     if (dead || !cw || !ch) return;
-    const box = canvas.getBoundingClientRect(), stage = host.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    const dpr = Math.min(2, Math.max(1.5, devicePixelRatio || 1));
     renderer.setPixelRatio(dpr);
     renderer.setSize(cw, ch, false);
-    scale = Math.min(stage.height * .9, stage.width * 1.1) / PHONE.h;
-    centre.x = stage.left - box.left + stage.width * .44;
-    centre.y = stage.top - box.top + stage.height * .535;
+    scale = Math.min(host.clientHeight * .9, host.clientWidth * 1.1) / PHONE.h;
     const distance = ch / scale / (2 * Math.tan(FOV * Math.PI / 360));
     camera.aspect = cw / ch;
     camera.position.z = distance;
     camera.near = Math.max(.5, distance - 3);
     camera.far = distance + 3;
-    camera.setViewOffset(cw, ch, cw / 2 - centre.x, ch / 2 - centre.y, cw, ch);
-    const cell = 4.2 / scale;
-    shadowMaterial.uniforms.uCell.value = cell;
-    shadowMaterial.uniforms.uPixel.value = .75 / (scale * dpr) / cell;
+    camera.updateProjectionMatrix();
     // The face texture has twice the screen's device pixels, so it stays crisp when the phone turns.
     const width = clamp(Math.ceil(SCREEN.w * scale * dpr * 2 / 64) * 64, 256, 1024);
     if (width !== face.canvas.width) {
       texture.dispose();
       face.canvas.width = face.paper.width = width;
       face.canvas.height = face.paper.height = Math.round(width * SCREEN.h / SCREEN.w);
-      paintPaper(face.paper);
+      paintGlass(face.paper);
       face.key = '';
     }
     dirty = true;
   }
 
-  const onMove = event => { if (hover.matches) { pointer.x = event.clientX; pointer.y = event.clientY; pointer.fresh = true; } };
-  const onLeave = () => { tilt.x = tilt.y = 0; };
+  const onMove = event => { if (hover.matches) { pointer.x = event.clientX; pointer.y = event.clientY; pointer.fresh = true; if (!raf) sync(); } };
+  const onLeave = () => { tilt.x = tilt.y = look.toX = look.toY = 0; if (!raf) sync(); };
   // Runs the loop only while the phone is on screen and motion is welcome; otherwise a single still frame.
   function sync() {
     if (dead || !ready) return;
@@ -552,7 +509,7 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
       raf = requestAnimationFrame(frame);
       addEventListener('pointermove', onMove, {passive:true});
       document.documentElement.addEventListener('pointerleave', onLeave);
-    } else if (!run && raf) {
+    } else if (!run) {
       cancelAnimationFrame(raf);
       raf = 0;
       removeEventListener('pointermove', onMove);
@@ -567,6 +524,7 @@ export function createPhone({canvas, gl, host, faces, props:initial, onReady, on
     if (dead) return;
     const still = motion.matches;
     if (next.mood !== before.mood) {
+      moodAt = clock;
       morph = {from:shape, to:faces[next.mood], at:clock};
       if (!still) pitch.speed += next.mood === 1 || next.mood === 2 ? .35 : -.3;
     }

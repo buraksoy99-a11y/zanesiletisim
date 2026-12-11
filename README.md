@@ -19,6 +19,13 @@ npm test
 - `verify.cjs`: kendi geçici loopback sunucusunu açar. İki tarayıcı motorunda (Chromium + WebKit) 21 genişlikte taşma, kırpılma, menü, görseller ve harita işaretleri, sabit saatle canlı açık/kapalı durumu, sahte konumla en yakın mağaza, konum reddinde listeye erişim, hizmet pencereleri ve klavye odağı, geribildirim formu (eksik puan, gönderilen veri, hata durumu) ve mail fonksiyonu (doğrulama, mail içeriği, köken/bot kontrolü, 503), dokunma hedefleri, reduced-motion ve JavaScript olmadan içerik kontrollerini çalıştırır. `BASE_URL` verilirse aynı kontroller bu adrese yönelir. Sonuçlar `artifacts/` altında; Git'e girmez.
 - CI yalnız taslak PR hazır olduğunda veya elle başlatıldığında GitHub-hosted runner'da çalışır; hiçbir üretim sırrı istemez.
 
+## Kaydırma ve üç boyutlu sahneler
+
+- İlk ekran, ürünler ve hizmet pencereleri için Three.js gerekmez. `src/Sculpture.jsx` yakınındaki görünür sahneye göre tek bir `scenes-*.js` dosyasını dinamik olarak yükler. `src/scenes.js` cam şeritleri, yansımaları ve tanecikleri, `src/phone3d.js` puana tepki veren telefonu çizer. Kaydırma hızı ve konumu tarayıcının kontrolünde kalır.
+- `src/Directory.jsx` ve `src/Contact.jsx` içindeki İstanbul maketi ve ahize Blender’da üretildi. Maketteki işaretler şematiktir. En yakın mağazanın hesabı `src/stores.js` içindeki coğrafi koordinatları kullanır.
+- WebGL 2 desteği veya uygun donanım yoksa, sahne yüklenemezse ya da grafik bağlamı kaybolursa yerel WebP ve SVG görselleri kullanılabilir. Hareket azaltma tercihiyle açılan sayfa Three.js indirmez.
+- `npm test` açılışta modülün istenmediğini, destekli tarayıcıda kaydırmanın yeni çizim ürettiğini, işaret ve mağaza eşleşmesini, WebGL kapalıyken alternatif görselleri ve hareket tercihinin değişmesini de denetler.
+
 ## Yayın
 
 Yalnız kullanıcının açık yayın onayıyla ve test edilmiş kaynakla:

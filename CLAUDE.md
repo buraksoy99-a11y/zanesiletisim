@@ -7,7 +7,7 @@ Zanes İletişim'in (Vodafone Business Partner) kurumsal tanıtım sitesi. Aral�
 | Karar | Değer |
 |-------|-------|
 | Kaynak | `src/App.jsx`, tek sayfalık React |
-| CSS | Yerel `src/style.css`, harici CDN yok |
+| CSS | Yerel `src/style.css`, `src/chapters.css` ve `src/reactions.css` |
 | İkonlar | Yerel SVG bileşenleri |
 | Font | Yerel DM Sans |
 | Deploy | esbuild + React prerender → Cloudflare Pages `dist/` |
@@ -35,8 +35,9 @@ sitemap.xml     — Basit sitemap (tek URL)
 - `src/Nav.jsx` geniş ekranda bölüm bağlantılarını, telefonda tam ekran menüyü gösterir. Menü aşağı kaydırınca saklanır, yukarı kaydırınca döner.
 - “Hep bağlı. Hep yakın.” açılışında en yakın mağaza hesabı yalnız tarayıcıda yapılır. Konum dışarı gönderilmez. İzin reddedilirse listeye erişim sunulur.
 - Telefon, aksesuar ve Vodafone işlem ayrıntıları `src/GlassDialog.jsx` üzerinden açılır. JavaScript kapalıysa metinler doğrudan görünür.
-- İstanbul saatine göre açık ve kapalı mağazalar listede ve şematik SVG haritada aynı anda gösterilir. Saatler her gün için geçerli varsayılır. Yol tarifi bağlantıları korunur.
-- **Geri bildirim ("Ziyaretiniz nasıldı?")** Puana göre ifadesi değişen yüz 3D bir telefonun ekranında (`src/phone3d.js`, `three` paketi sürüm sabit; ayrı parça olarak yalnız bölüm yaklaşınca yüklenir); WebGL yoksa ya da ekran kartı olmadan yalnız yazılımla çalışıyorsa, parça yüklenemezse veya JavaScript kapalıysa aynı yüz SVG olarak kalır (`src/Feedback.jsx`); puan 5 duraklı hat, sorular dikey hatta durak. Gönderince tren notu "Zanes" durağına taşır, tablo "TEŞEKKÜRLER" döner. `/api/geribildirim`e JSON gönderir (JavaScript'siz düz form); `functions/api/geribildirim.js` dışa kapalı `workers/mailer` Worker'ı (Email Service `send_email` bağlantısı) üzerinden mail atar (Burak kararı 2026-09-25: panel yok, e-posta). Alıcı şimdilik burakaksoy@zanes.com.tr (Burak kararı 2026-09-26, info@ kutusu erişilebilir olunca oraya döner; fonksiyondaki `TO` ile postacının `destination_address`'i birlikte değişir). Token yok; Pages bağlantıları `wrangler.toml`'da. Postacıya ulaşılamazsa 503. Kişisel bilgi alanı yok
+- İstanbul saatine göre açık ve kapalı mağazalar listede ve İstanbul maketinde (`src/Directory.jsx`) aynı anda gösterilir. Saatler her gün için geçerli varsayılır. Yol tarifi bağlantıları korunur.
+- Mağazalar, geri bildirim ve iletişim bölümlerinde `src/Sculpture.jsx` kaydırmayı izler. `src/scenes.js` tek bir Three.js modülünde cam şeritleri ve telefonu sunar. WebGL kullanılmadığında aynı şeritlerin yerel görselleri ve SVG telefon devreye girer.
+- **Geri bildirim ("Ziyaretiniz nasıldı?")** `src/Feedback.jsx` formu, `src/Face.jsx` puana göre ifadesi değişen telefonu yönetir. Gönderim başarılı olursa kâğıt uçak ve teşekkür kartı görünür. `/api/geribildirim`e JSON gönderir (JavaScript'siz düz form); `functions/api/geribildirim.js` dışa kapalı `workers/mailer` Worker'ı (Email Service `send_email` bağlantısı) üzerinden mail atar (Burak kararı 2026-09-25: panel yok, e-posta). Alıcı şimdilik burakaksoy@zanes.com.tr (Burak kararı 2026-09-26, info@ kutusu erişilebilir olunca oraya döner; fonksiyondaki `TO` ile postacının `destination_address`'i birlikte değişir). Token yok; Pages bağlantıları `wrangler.toml`'da. Postacıya ulaşılamazsa 503. Kişisel bilgi alanı yok
 - **İletişim** bölümünde telefon, e-posta ve adres bulunur.
 - **Alt bilgi** — Logo + "25 yıldır aynı güvenle.", mağaza ve sayfa sütunları
 
@@ -67,6 +68,6 @@ npx wrangler@4.132.0 pages deploy dist --project-name zanesiletisim --branch mai
 - **Build zorunlu** — yalnız `dist/` yayınlanır; kök şablon veya kaynak klasörü yayınlanmaz. Onaylı tasarım korunur.
 - **Harici görsel yok** — Tüm sahneler ve simgeler yerelden sunulur. Mobil kırpım ve masaüstü çözünürlükleri birlikte korunur.
 - **Tek görsel dil** — Yeni bölümlerde de açılıştaki Liquid Glass tasarımı sürdürülür.
-- **Mağaza verisi tek yerde** — `src/stores.js` (sıra, saatler, yaklaşık koordinat, harita üstündeki `mx/my`, harita hedefi). Harita linkleri `tests/map-links.json` ile korunur.
+- **Mağaza verisi tek yerde** — `src/stores.js` (sıra, saatler, yaklaşık koordinat, maket üstündeki yüzde cinsinden `mx/my`, harita hedefi). Harita linkleri `tests/map-links.json` ile korunur.
 - **Teknik servis/tamir yok** — hizmetlerde sadece telefon satışı ve aksesuar
 - **Tarife/paket bilgisi yok** — Vodafone'un işi, bayinin değil

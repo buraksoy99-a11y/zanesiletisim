@@ -1,14 +1,13 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {stores, sides, contact} from './stores';
+import {stores, contact} from './stores';
 import Icon from './Icon';
-import Nav, {Brand, sections} from './Nav';
+import Nav from './Nav';
 import GlassDialog, {openDialog} from './GlassDialog';
-import {TrainSprite} from './Train';
+import Stores from './Directory';
+import {Contact, Footer} from './Contact';
 import Feedback from './Feedback';
-import {useIstanbulMinutes, storeStatus, clockDigits, openSummary, distanceKm, formatDistance} from './hours';
+import {useIstanbulMinutes, distanceKm, formatDistance} from './hours';
 import {prefersReducedMotion} from './motion';
-
-const mapsUrl = store => `https://www.google.com/maps/dir/?api=1&destination=${store.maps}`;
 
 const geoMessages = {
   loading: 'Konumunuz alınıyor…',
@@ -111,7 +110,10 @@ function Service({service}) {
     </button>
     {!ready && <p>{text}</p>}
     <GlassDialog dialogRef={dialog} className="service-detail" aria-labelledby={art + '-title'}>
-      {picture}
+      <div className="service-visual" aria-hidden="true">
+        <img className="service-orbit" src="/art/mood-loop.webp" loading="lazy" width="1440" height="900" alt="" />
+        {picture}
+      </div>
       <h3 id={art + '-title'}>{title}</h3>
       <p>{text}</p>
       <div className="actions">
@@ -128,109 +130,10 @@ function Services() {
   </section>;
 }
 
-function Station({store, index, now, nearest, hot, onHot}) {
-  const status = now === null ? null : storeStatus(store, now);
-  return <li className={`station${nearest ? ' is-nearest' : ''}${hot ? ' is-hot' : ''}`} id={`magaza-${store.id}`} tabIndex={-1}
-    onPointerEnter={() => onHot(store.id)} onPointerLeave={() => onHot(null)}
-    onFocus={() => onHot(store.id)} onBlur={() => onHot(null)}>
-    <span className="n" aria-hidden="true">{index + 1}</span>
-    <h3>{store.short}{nearest && <span className="nearest-tag">Size en yakın</span>}</h3>
-    <div className="store-meta">
-      <p className={`status${status ? (status.open ? ' is-open' : ' is-closed') : ''}`}>{status ? status.text : ' '}</p>
-      <p className="hours">{store.open} – {store.close}</p>
-    </div>
-    <address>{store.street}, {store.area}</address>
-    <a className="directions" href={mapsUrl(store)} target="_blank" rel="noopener noreferrer" aria-label={`${store.name} için yol tarifi (yeni sekmede açılır)`}><Icon name="external" /><span>Yol tarifi</span></a>
-  </li>;
-}
-
-function Stores({nearestId, now}) {
-  const [hotId, setHotId] = useState(null);
-  const digits = now === null ? null : clockDigits(now);
-  return <section className="section stores wrap" id="magazalar" aria-labelledby="stores-title">
-    <div className="sec-head">
-      <div><p className="kicker">Mağazalar</p><h2 id="stores-title">İki yakada 6 mağaza.</h2></div>
-      <p className="sec-lede stores-caption">{digits === null
-        ? 'Avrupa Yakası’nda dört, Anadolu Yakası’nda iki mağazamız var.'
-        : `İstanbul’da saat ${digits.slice(0, 2)}:${digits.slice(2)}. ${openSummary(now)}`}</p>
-    </div>
-    <div className="stores-panel glass">
-      <div className="stores-grid">
-        <div className="store-lists">
-          {sides.map(side => <div className="side" key={side.id}>
-            <p className="side-name" id={`yaka-${side.id}`}>{side.label}</p>
-            <ol aria-labelledby={`yaka-${side.id}`}>
-              {stores.filter(store => store.side === side.id).map(store => <Station key={store.id} store={store} index={stores.indexOf(store)} now={now}
-                nearest={store.id === nearestId} hot={store.id === hotId} onHot={setHotId} />)}
-            </ol>
-          </div>)}
-        </div>
-        <div className="map">
-          <svg viewBox="300 0 520 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-            <defs>
-              <pattern id="districts" width="7" height="7" patternUnits="userSpaceOnUse">
-                <circle cx="3" cy="3" r="1.6" fill="#ca8489" />
-              </pattern>
-            </defs>
-            <path fill="url(#districts)" d="M0 40Q280 5 522 42L591 58Q550 137 536 202T506 319Q489 332 463 324T392 313Q411 318 444 333T502 343L476 391Q407 391 358 409T0 453ZM630 58L703 26Q900 57 1000 32V500Q806 493 698 454T497 401L527 346Q551 301 558 217T630 58Z" />
-          </svg>
-          <span className="water" aria-hidden="true">Karadeniz</span>
-          <span className="water" aria-hidden="true">Marmara Denizi</span>
-          {stores.map((store, i) => {
-            const closed = now !== null && !storeStatus(store, now).open;
-            return <a key={store.id} className={`pin${closed ? ' is-closed' : ''}${store.id === nearestId ? ' is-nearest' : ''}${store.id === hotId ? ' is-hot' : ''}`}
-              style={{'--mx':store.mx, '--my':store.my}}
-              href={mapsUrl(store)} target="_blank" rel="noopener noreferrer" aria-label={`${store.name} haritada, yol tarifi (yeni sekmede açılır)`}
-              onPointerEnter={() => setHotId(store.id)} onPointerLeave={() => setHotId(null)}
-              onFocus={() => setHotId(store.id)} onBlur={() => setHotId(null)}>{i + 1}</a>;
-          })}
-        </div>
-      </div>
-    </div>
-  </section>;
-}
-
-function Contact() {
-  return <section className="contact" id="iletisim" aria-labelledby="contact-title">
-    <img className="contact-art" loading="lazy" alt="" width="1720" height="774" src="/art/contact.webp" />
-    <div className="contact-inner wrap">
-      <h2 id="contact-title">Bize ulaşın.</h2>
-      <p>Aklınızdaki telefonun fiyatını ve stok durumunu mağazaya gelmeden önce bize sorun.</p>
-      <div className="actions">
-        <a className="btn big-phone" href={contact.phoneHref} aria-label={`${contact.phone} numarasını arayın`}><Icon name="phone" />{contact.phone}</a>
-        <a className="btn glass" href={`mailto:${contact.email}`}><Icon name="mail" />{contact.email}</a>
-      </div>
-      <address>{contact.address.join(', ')}</address>
-    </div>
-  </section>;
-}
-
-function Footer() {
-  return <footer className="footer">
-    <div className="wrap">
-      <div className="foot-top">
-        <div className="foot-brand">
-          <Brand />
-          <p>25 yıldır aynı güvenle.</p>
-        </div>
-        <div className="foot-cols">
-          {sides.map(side => <div key={side.id}><p className="foot-h">{side.label}</p><ul>
-            {stores.filter(store => store.side === side.id).map(store => <li key={store.id}><a href={mapsUrl(store)} target="_blank" rel="noopener noreferrer">{store.short}</a></li>)}
-          </ul></div>)}
-          <div><p className="foot-h">İletişim</p><ul><li><a href={contact.phoneHref}>{contact.phone}</a></li><li>Mecidiyeköy, Şişli</li></ul></div>
-          <div><p className="foot-h">Sayfa</p><ul>{sections.map(([href, label]) => <li key={href}><a href={href}>{label}</a></li>)}</ul></div>
-        </div>
-      </div>
-      <p className="footer-legal">© 2026 Zanes İletişim. Tüm hakları saklıdır. Vodafone Business Partner.</p>
-    </div>
-  </footer>;
-}
-
 export default function App() {
   const finder = useNearestStore();
   const now = useIstanbulMinutes();
   return <>
-    <TrainSprite />
     <a className="skip" href="#ana-icerik">İçeriğe geç</a>
     <Nav />
     <main id="ana-icerik" tabIndex={-1}>

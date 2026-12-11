@@ -1,6 +1,7 @@
 import React from 'react';
 
 const paths = {
+  chat: <path d="M8 18H7a5 5 0 0 1-5-5V9a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v4a5 5 0 0 1-5 5h-4l-5 4ZM8 10h8m-8 4h4" />,
   menu: <path d="M3 8h18M3 16h18" />,
   close: <path d="m5 5 14 14M5 19 19 5" />,
   arrow: <path d="M5 19 19 5M5 5h14v14" />,
@@ -20,7 +21,7 @@ export default function Icon({name, className = ''}) {
 }
 
 // Company "rounded-z" geometry (AutomationLocal brand/zanes-v1) on a red tile, in 64-unit space.
-export const Z_PATH = 'M11 16Q11 13 14 13L50 13Q53 13 53 16L53 19.6Q53 22 51.08 23.44L30.92 38.56Q29 40 31.4 40L50 40Q53 40 53 43L53 48Q53 51 50 51L14 51Q11 51 11 48L11 44.4Q11 42 12.92 40.56L33.08 25.44Q35 24 32.6 24L14 24Q11 24 11 21Z';
+const Z_PATH = 'M11 16Q11 13 14 13L50 13Q53 13 53 16L53 19.6Q53 22 51.08 23.44L30.92 38.56Q29 40 31.4 40L50 40Q53 40 53 43L53 48Q53 51 50 51L14 51Q11 51 11 48L11 44.4Q11 42 12.92 40.56L33.08 25.44Q35 24 32.6 24L14 24Q11 24 11 21Z';
 
 export function ZMark({className = ''}) {
   return <svg className={`zmark ${className}`} viewBox="0 0 64 64" aria-hidden="true" focusable="false">

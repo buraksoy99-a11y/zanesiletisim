@@ -9,11 +9,11 @@ fs.mkdirSync(output,{recursive:true});
 let base = process.env.BASE_URL;
 let localServer;
 const originalMaps = require('./tests/map-links.json');
-const report = {design:'kirmizi-panel-halftone',productionBuild:true,engines:[]};
+const report = {design:'liquid-glass',productionBuild:true,engines:[]};
 
 async function startLocalServer() {
   const dist=path.join(__dirname,'dist');
-  const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.woff2':'font/woff2','.txt':'text/plain','.xml':'application/xml'};
+  const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.webp':'image/webp','.woff2':'font/woff2','.txt':'text/plain','.xml':'application/xml'};
   localServer=http.createServer((request,response)=>{
     const pathname=decodeURIComponent(new URL(request.url,'http://localhost').pathname);
     const file=path.resolve(dist,'.'+(pathname==='/'?'/index.html':pathname));
@@ -26,13 +26,14 @@ async function startLocalServer() {
 }
 
 async function settle(page) {
-  // React hydrates after the load event; the menu controller sizes its panel in the same commit as every other effect.
-  // Measuring before that measured the server HTML (the closed menu's links once read as clipped at 1024 in WebKit).
-  await page.waitForFunction(()=>!!document.querySelector('[data-content]')?.style.width);
+  // The menu button appears after native dialog support is detected during hydration.
+  await page.waitForSelector('.menu-toggle',{state:'attached'});
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));
+    // A view timeline settles at the current scroll position. Waiting on its
+    // finished promise would block until the visitor scrolls past the section.
+    await Promise.all(document.getAnimations().filter(a=>a.timeline===document.timeline&&a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));
   });
 }
 
@@ -41,6 +42,83 @@ function watchErrors(page, errors) {
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   page.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`);});
 }
+
+// Check real GPU draws when available, and force the no-WebGL path on touch.
+// This also exercises JS-only scroll motion in a browser with no 3D support.
+async function checkScroll(browser, errors, mobile) {
+  const page = await browser.newPage({viewport:mobile ? {width:390,height:844} : {width:1440,height:920},hasTouch:mobile});
+  watchErrors(page, errors);
+  const sceneRequests = [];
+  page.on('request', request => {
+    if (request.url().includes('/assets/scenes-')) sceneRequests.push(request.url());
+  });
+  await page.addInitScript(disable => {
+    if (disable) {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type,...args) {
+        return type === 'webgl2' ? null : get.call(this,type,...args);
+      };
+    } else if (window.WebGL2RenderingContext) {
+      const proto = WebGL2RenderingContext.prototype;
+      const draw = proto.drawElements;
+      proto.drawElements = function(...args) {
+        this.canvas.draws = (this.canvas.draws || 0) + 1;
+        return draw.apply(this,args);
+      };
+    }
+  }, mobile);
+  await page.goto(base);
+  await page.waitForSelector('.menu-toggle',{state:'attached'});
+  await page.evaluate(()=>document.fonts.ready);
+  assert.equal(sceneRequests.length,0,'Three.js is not required for the opening');
+  const renderers = [];
+  for (const scene of ['city','mood','call']) {
+    const sel = '.sculpture-' + scene;
+    const stage = page.locator(sel);
+    await stage.evaluate(e=>scrollBy({top:e.getBoundingClientRect().top-innerHeight*.28,behavior:'instant'}));
+    await page.waitForFunction(sel=>document.querySelector(sel).style.getPropertyValue('--travel') !== '',sel);
+    await stage.evaluate(e=>Promise.all([...e.querySelectorAll('img')].map(img=>img.decode())));
+    if (scene === 'mood') await page.waitForFunction(()=>['3d','svg'].includes(document.querySelector('.fb-face').dataset.phone));
+    await page.waitForFunction(sel=>document.querySelector(sel).dataset.render!=='loading',sel);
+    if (sceneRequests.length) assert.equal(await stage.getAttribute('data-render'),'webgl');
+    const state = await stage.evaluate(e=>({
+      mode:e.dataset.render,draws:e.querySelector('.ribbon').draws || 0,travel:e.style.getPropertyValue('--travel'),
+      foreground:getComputedStyle(e.lastElementChild).transform,
+    }));
+    renderers.push(state.mode);
+    const gpu = state.mode === 'webgl';
+    if (gpu) assert.ok(state.draws>0,'Three.js rendered geometry');
+    else assert.equal(await stage.locator('.orbit img').evaluate(e=>getComputedStyle(e).opacity),'1');
+    await page.evaluate(()=>scrollBy({top:132,behavior:'instant'}));
+    await page.waitForFunction(({sel,travel})=>document.querySelector(sel).style.getPropertyValue('--travel')!==travel,{sel,travel:state.travel});
+    assert.notEqual(await stage.evaluate(e=>getComputedStyle(e.lastElementChild).transform),state.foreground);
+    if (gpu) assert.ok(await stage.locator('.ribbon').evaluate(e=>e.draws)>state.draws,'Scrolling redraws the ribbon');
+    if (scene === 'city') {
+      await page.locator('.station .directions').nth(1).focus();
+      await page.waitForSelector('.pin.is-hot');
+      assert.equal(await page.locator('.pin.is-hot').textContent(),'2');
+      assert.equal(await page.locator('.map-caption').textContent(),'ÖzdilekPark');
+      assert.deepEqual(await page.locator('.pin').evaluateAll(es=>es.map(e=>e.getAttribute('href')).sort()),[...originalMaps].sort());
+    }
+    if (scene === 'call' && gpu) {
+      const lost = await stage.locator('.ribbon').evaluate(c=>{
+        const ext=c.getContext('webgl2').getExtension('WEBGL_lose_context');
+        if (ext) ext.loseContext();
+        return !!ext;
+      });
+      if (lost) await page.waitForSelector(sel+'[data-render="poster"]');
+    }
+  }
+  assert.equal(sceneRequests.length,renderers.includes('webgl') ? 1 : 0,'At most one shared module');
+  if (mobile) assert.deepEqual(renderers,['poster','poster','poster']);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(()=>[...document.querySelectorAll('.sculpture')].every(e=>e.dataset.render==='poster' && !e.style.getPropertyValue('--travel')));
+  await page.locator('.footer-legal a').click();
+  await page.waitForFunction(()=>scrollY===0);
+  await page.close();
+  return renderers;
+}
+
 
 // Status text for every station at a fixed Istanbul time (UTC+3).
 async function statusesAt(browser, utc, errors) {
@@ -142,16 +220,18 @@ async function checkFeedbackFunction() {
     await staticPage.close();
     result.withoutJavaScript={stores:6,hours:true,contactLinks:true,canonicalAndIndexing:true,feedbackForm:true};
 
-    // Geometry matrix: no overflow or clipped text, and the line stays straight at every width.
+    result.scenes = {desktop:await checkScroll(browser,errors,false),mobileWithoutGL:await checkScroll(browser,errors,true)};
+
+    // Geometry matrix: no overflow, clipped text, overlapping controls or missing art.
     const page=await browser.newPage({viewport:{width:1440,height:1000}});
     watchErrors(page,errors);
     await page.emulateMedia({reducedMotion:'reduce'});
-    for (const width of [320,360,390,430,761,768,900,901,960,961,1024,1179,1180,1280,1440,1920]) {
+    for (const width of [320,360,375,390,430,540,600,760,761,768,900,901,960,961,1024,1179,1180,1181,1280,1440,1920]) {
       await page.setViewportSize({width,height:1000});
       await page.goto(base);
       await settle(page);
       const geometry=await page.evaluate(()=>{
-        const clipped=[...document.querySelectorAll('h1,h2,h3,p,address,a,dd')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&!e.closest('.sr-only')&&(r.left<-.5||r.right>innerWidth+.5||e.scrollWidth>e.clientWidth+1);}).map(e=>e.textContent.trim().slice(0,40));
+        const clipped=[...document.querySelectorAll('h1,h2,h3,p,address,a,dd,.service-copy,.chip-face,.rate-label')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&!e.closest('.sr-only')&&(r.left<-.5||r.right>innerWidth+.5||e.scrollWidth>e.clientWidth+1);}).map(e=>e.textContent.trim().slice(0,40));
         const box=e=>e.getBoundingClientRect();
         const hit=(a,b)=>a.left<b.right-.5&&b.left<a.right-.5&&a.top<b.bottom-.5&&b.top<a.bottom-.5;
         // Each store row: the directions pill never covers the name, status/hours or address.
@@ -164,13 +244,18 @@ async function checkFeedbackFunction() {
         const pinsOutside=pins.filter(p=>p.left<map.left-.5||p.right>map.right+.5||p.top<map.top-.5||p.bottom>map.bottom+.5).length;
         const h1=document.querySelector('h1').getBoundingClientRect(),side=document.querySelector('.hero-side').getBoundingClientRect();
         // Name the widest offenders so an overflow on another platform is diagnosable from the CI log.
-        const wide=[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+.5&&!e.closest('.hero,[data-nav-view]')).map(e=>`${e.tagName.toLowerCase()}.${e.className||''} right=${Math.round(e.getBoundingClientRect().right)}`).slice(0,8);
-        return {width:innerWidth,scroll:document.documentElement.scrollWidth,clipped,wide,
+        const wide=[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+.5&&!e.closest('.hero')).map(e=>`${e.tagName.toLowerCase()}.${e.className||''} right=${Math.round(e.getBoundingClientRect().right)}`).slice(0,8);
+        const navBoxes=[...document.querySelectorAll('.header > :not(dialog)')].map(box).filter(r=>r.width);
+        const headerOverlap=navBoxes.some((a,i)=>navBoxes.slice(i+1).some(b=>hit(a,b)));
+        const graphics=[...document.querySelectorAll('.hero-art img,.service > button img')];
+        return {headerOverlap,artLoaded:graphics.length===4&&graphics.every(img=>img.naturalWidth>0),width:innerWidth,scroll:document.documentElement.scrollWidth,clipped,wide,
           brokenAnchors:[...document.querySelectorAll('a[href^="#"]')].filter(a=>a.hash&&!document.getElementById(a.hash.slice(1))).map(a=>a.hash),
           rowCollisions,rowsOverlap,pinsOverlap,pinsOutside,heroOverlap:h1.right>side.left&&h1.bottom>side.top&&side.bottom>h1.top};
       });
       assert.equal(geometry.width,geometry.scroll,`${name} document overflow at ${width}: ${geometry.wide.join(' | ')}`);
       assert.deepEqual(geometry.brokenAnchors,[]);
+      assert.equal(geometry.headerOverlap,false,`${name} navigation collision at ${width}`);
+      assert.equal(geometry.artLoaded,true,`${name} failed to load product artwork at ${width}`);
       assert.deepEqual(geometry.clipped,[],`${name} text/control clipping at ${width}`);
       assert.equal(geometry.heroOverlap,false,`${name} hero heading overlaps copy at ${width}`);
       assert.deepEqual(geometry.rowCollisions,[],`${name} directions pill covers store text at ${width}`);
@@ -179,18 +264,23 @@ async function checkFeedbackFunction() {
       assert.equal(geometry.pinsOutside,0,`${name} map pins outside the map at ${width}`);
       result.widths.push({width,overflow:false,clipping:false,storeRows:true,mapPins:true});
     }
-    assert.equal(await page.locator('.plane').evaluate(e=>getComputedStyle(e).animationName),'none');
-    result.reducedMotion={noPlaneFlight:true};
+    assert.equal(await page.locator('.hero-art img').evaluate(e=>getComputedStyle(e).animationName),'none');
+    await page.locator('#geribildirim').scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.querySelector('.fb-face').dataset.phone==='svg');
+    assert.equal(await page.locator('.sculpture[data-render="poster"]').count(),3);
+    assert.equal(await page.evaluate(()=>performance.getEntriesByType('resource').filter(e=>e.name.includes('/assets/scenes-')).length),0);
+    result.reducedMotion={noHeroAnimation:true,noSceneDownload:true};
 
-    // Page load: hydrated React, one line animation, brand and content invariants.
+    // Page load: hydrated React, intro animation, brand and content invariants.
     await page.setViewportSize({width:1440,height:1000});
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.goto(base);
-    assert.equal(await page.locator('.plane').evaluate(e=>getComputedStyle(e).animationName),'arrive');
+    assert.equal(await page.locator('.hero-art img').evaluate(e=>getComputedStyle(e).animationName),'unveil');
     await settle(page);
     assert.equal(await page.locator('#root').evaluate(e=>Object.keys(e).some(k=>k.startsWith('__reactContainer'))),true);
     assert.equal(await page.locator('.header .zmark rect').getAttribute('fill'),'#e60000');
-    assert.equal(await page.locator('.hero').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(230, 0, 0)');
+    assert.equal(await page.locator('.hero-art img').getAttribute('fetchpriority'),'high');
+    assert.match(await page.locator('.nav').evaluate(e=>getComputedStyle(e).backdropFilter || getComputedStyle(e).webkitBackdropFilter),/blur/);
     assert.equal(await page.locator('.contact').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(230, 0, 0)');
     assert.equal(await page.locator('h1').count(),1);
     assert.equal(await page.locator('svg:not([aria-hidden="true"])').count(),0);
@@ -198,32 +288,56 @@ async function checkFeedbackFunction() {
     assert.equal(await page.locator('.big-phone').getAttribute('href'),'tel:+905453636464');
     await page.screenshot({path:`${output}/zanes-desktop-${name}.png`});
     await page.screenshot({path:`${output}/zanes-desktop-full-${name}.png`,fullPage:true});
-    const menu=page.locator('[data-nav-view]');
-    // A menu link scrolls down to its section and the bar slides away on the way down, as designed; scrolling back up
-    // brings it back. The check takes that same path. Clicking the button right after a link raced the slide and, in
-    // WebKit, waited on a bar that had already left the screen.
-    const backToTop=async()=>{
-      await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
-      await page.waitForFunction(()=>document.querySelector('[data-header]').getBoundingClientRect().top>-.5);
-    };
-    for (const hash of ['#hizmetler','#magazalar','#geribildirim','#iletisim']) {
-      await backToTop();
-      await page.locator('[data-toggle]').click();
-      assert.equal(await menu.getAttribute('data-open'),'true');
-      assert.equal(await page.locator('[data-content]').evaluate(e=>e.inert),false);
-      await page.locator(`[data-links] a[href="${hash}"]`).click();
-      assert.equal(new URL(page.url()).hash,hash);
-      assert.equal(await menu.getAttribute('data-open'),'false');
-      // The link lands its section under the 24px scroll padding, or the page bottoms out on the way.
-      await page.waitForFunction(target=>{const top=document.querySelector(target).getBoundingClientRect().top;return Math.abs(top-24)<2||scrollY+innerHeight>=document.documentElement.scrollHeight-2;},hash);
+    const hashes=['#hizmetler','#magazalar','#geribildirim','#iletisim'];
+    async function top(p) {
+      await p.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+      await p.waitForFunction(()=>document.querySelector('.header').getBoundingClientRect().top>-.5);
     }
-    await backToTop();
-    await page.locator('[data-toggle]').click();
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('[data-toggle]').getAttribute('aria-expanded'),'false');
-    assert.equal(await page.evaluate(()=>document.activeElement.hasAttribute('data-toggle')),true,'Focus returns to the menu button');
-    assert.equal(await page.locator('[data-content]').evaluate(e=>e.inert),true);
-    result.content={reactRoot:true,redPanel:true,mapLinksPreserved:true,navigation:true};
+    async function arrived(p,hash) {
+      await p.waitForFunction(target=>{
+        const y=document.querySelector(target).getBoundingClientRect().top;
+        return location.hash===target && (Math.abs(y-24)<2||scrollY+innerHeight>=document.documentElement.scrollHeight-2);
+      },hash);
+    }
+    for (const hash of hashes) {
+      await top(page);
+      await page.locator(`.nav a[href="${hash}"]`).click();
+      await arrived(page,hash);
+      await page.waitForFunction(()=>document.querySelector('.header').getBoundingClientRect().bottom<=0);
+    }
+    await top(page);
+    const services=page.locator('.service > button');
+    assert.equal(await services.count(),3);
+    for (const trigger of await services.all()) {
+      await trigger.focus();
+      await trigger.click();
+      const details=page.locator('.service-detail:modal');
+      assert.equal(await details.locator('h3').innerText(),await trigger.locator('strong').innerText());
+      assert.equal(await details.locator('a[href="tel:+905453636464"]').count(),1);
+      await page.keyboard.press('Escape');
+      assert.equal(await trigger.evaluate(e=>document.activeElement===e),true);
+    }
+    await services.first().click();
+    await page.mouse.click(10,10);
+    assert.equal(await page.locator('dialog:modal').count(),0,'Backdrop dismisses a service');
+    await services.last().click();
+    await page.locator('dialog:modal a[href="#magazalar"]').click();
+    await arrived(page,'#magazalar');
+    assert.equal(await page.locator('dialog:modal').count(),0);
+    result.content={reactRoot:true,glassNavigation:true,mapLinksPreserved:true,navigation:true,services:true};
+
+    const denied=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+    watchErrors(denied,errors);
+    await denied.addInitScript(()=>{
+      navigator.geolocation.getCurrentPosition=(_,reject)=>reject({code:1});
+    });
+    await denied.goto(base);
+    await settle(denied);
+    await denied.locator('.hero .btn-primary').click();
+    await denied.locator('.geo-message a').click();
+    await arrived(denied,'#magazalar');
+    assert.equal(await denied.locator('.station.is-nearest').count(),0);
+    await denied.close();
 
     // Live status follows Istanbul time, independent of the visitor's clock zone.
     const midday=await statusesAt(browser,'2026-09-24T11:00:00Z',errors);
@@ -256,6 +370,7 @@ async function checkFeedbackFunction() {
       assert.match(await geoPage.locator('.geo-message').textContent(),/^Size en yakın mağaza Akasya, yaklaşık [\d,]+ (m|km)\.$/);
       assert.equal(new URL(geoPage.url()).hash,'','The finder must not jump to the list anchor when geolocation works');
       await settle(geoPage);
+      await geoPage.waitForFunction(()=>{const r=document.querySelector('#magaza-akasya').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;});
       assert.ok(await geoPage.locator('#magaza-akasya').evaluate(e=>{const r=e.getBoundingClientRect();return r.top<innerHeight&&r.bottom>0;}),'Nearest store scrolled into view');
       await geoPage.screenshot({path:`${output}/zanes-nearest-${viewport.width}-${name}.png`});
       await geoContext.close();
@@ -271,8 +386,7 @@ async function checkFeedbackFunction() {
       await fbPage.route('**/api/geribildirim',route=>{posted.push(route.request().postDataJSON());route.fulfill({status:200,contentType:'application/json',body:'{"ok":true}'});});
       await fbPage.goto(base);
       await settle(fbPage);
-      // Near its section the face settles on the 3D phone (a taller box) or stays the SVG. The form is used after that
-      // decision; a jump straight to the button could otherwise click while the box grows.
+      // Wait for the interactive phone or its accessible layout's SVG replacement.
       await fbPage.locator('.fb-face').scrollIntoViewIfNeeded();
       await fbPage.waitForFunction(()=>['3d','svg'].includes(document.querySelector('.fb-face').dataset.phone));
       (result.faceRenderer??={})[viewport.width]=await fbPage.locator('.fb-face').getAttribute('data-phone');
@@ -297,6 +411,13 @@ async function checkFeedbackFunction() {
       assert.equal(await fbPage.evaluate(()=>document.activeElement.className),'fb-done');
       await settle(fbPage);
       await fbPage.screenshot({path:`${output}/zanes-feedback-${viewport.width}-${name}.png`});
+      assert.equal(await fbPage.locator('.delivery-store').textContent(),'Akasya');
+      assert.ok(await fbPage.locator('.delivered').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
+      await fbPage.locator('.fb-done button').click();
+      await fbPage.waitForSelector('.fb-form');
+      assert.equal(await fbPage.locator('.fb-form input:checked').count(),0);
+      assert.equal(await fbPage.locator('.fb-form textarea').inputValue(),'');
+      assert.equal(posted.length,1);
       await fbContext.close();
     }
     // A failed post keeps the answers; network errors are expected here, so only script errors count.
@@ -318,19 +439,38 @@ async function checkFeedbackFunction() {
     watchErrors(touchPage,errors);
     await touchPage.goto(base);
     await settle(touchPage);
-    assert.equal(await touchPage.locator('[data-toggle]').getAttribute('aria-expanded'),'false');
-    assert.equal(await touchPage.locator('[data-content]').evaluate(e=>e.inert),true,'Closed menu links are out of reach');
-    for (const selector of ['[data-toggle]','.btn','.button-05','.directions','.rate-stop','.chip-face']) {
+    assert.equal(await touchPage.locator('.menu-toggle').getAttribute('aria-expanded'),'false');
+    assert.equal(await touchPage.locator('#mobile-menu').isVisible(),false,'Closed menu links are out of reach');
+    for (const selector of ['.menu-toggle','.btn:visible','.nav-phone','.service > button','.directions','.map .pin','.rate-stop','.chip-face']) {
       const heights=await touchPage.locator(selector).evaluateAll(es=>es.map(e=>e.getBoundingClientRect().height));
-      assert.ok(heights.every(h=>h>=44),`${name} ${selector} tap target under 44px`);
+      assert.ok(heights.length>0 && heights.every(h=>h>=44),`${name} ${selector} tap target under 44px`);
     }
     await touchPage.screenshot({path:`${output}/zanes-mobile-${name}.png`});
     await touchPage.screenshot({path:`${output}/zanes-mobile-full-${name}.png`,fullPage:true});
-    // The opened menu fills the phone screen.
-    await touchPage.locator('[data-toggle]').click();
-    await touchPage.waitForFunction(()=>Math.abs(document.querySelector('[data-panel]').getBoundingClientRect().width-innerWidth)<1);
+    const toggle=touchPage.locator('.menu-toggle');
+    const menu=touchPage.locator('#mobile-menu');
+    await toggle.focus();
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+    assert.equal(await menu.evaluate(e=>e.matches(':modal')),true);
+    await settle(touchPage);
+    assert.ok(await menu.evaluate(e=>Math.abs(e.getBoundingClientRect().width-innerWidth)<1));
     await touchPage.screenshot({path:`${output}/zanes-mobile-menu-${name}.png`});
-    await touchPage.locator('[data-toggle]').click();
+    await touchPage.keyboard.press('Escape');
+    await touchPage.waitForSelector('.menu-toggle[aria-expanded="false"]');
+    assert.equal(await toggle.evaluate(e=>document.activeElement===e),true,'Focus returns to the menu button');
+    assert.equal(await menu.isVisible(),false);
+    for (const hash of hashes) {
+      await top(touchPage);
+      await toggle.tap();
+      await menu.locator(`a[href="${hash}"]`).tap();
+      await arrived(touchPage,hash);
+      assert.equal(await menu.isVisible(),false);
+    }
+    await top(touchPage);
+    await touchPage.locator('.service > button').first().tap();
+    await touchPage.locator('.service-detail[open] form button').tap();
+    assert.equal(await touchPage.locator('dialog:modal').count(),0);
     await touchContext.close();
     result.mobile={tapTargets44:true,menuFillsScreen:true};
 

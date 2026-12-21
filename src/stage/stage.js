@@ -182,7 +182,7 @@ export function mount(canvas, state, subscribe, {reduced = false, onReady} = {})
       charger.position.set(.3 * k, -.3, -.12 - .98 * k); charger.scale.setScalar(.4 + .55 * k);
       buds.position.set(-.06 * k, -.74, .3 + .86 * k); buds.scale.setScalar(Math.max(.001, k)); buds.rotation.y = .45;
       // New line: the SIM carrier slides out from behind and turns to face the visitor.
-      const l = a.line; sim.visible = l > .01; sim.position.set(mix(0, .5, l) + Math.sin(l * Math.PI) * .95, mix(0, -.62, l), mix(-.2, .46, ease(clamp((l - .5) / .42)))); sim.rotation.set(0, mix(1.5, .1, l), mix(0, -.2, l)); sim.scale.setScalar(mix(.6, 1.12, l));
+      const l = a.line; sim.visible = l > .01; sim.position.set(mix(0, .5, l) + Math.sin(l * Math.PI) * .95, mix(0, -.62, l), mix(-.3, .46, ease(clamp((l - .5) / .42)))); sim.rotation.set(0, .1 * l + Math.sin(l * Math.PI) * .35, -.2 * l); sim.scale.setScalar(mix(.6, 1.12, l));
       const turn = Math.abs(Math.cos(tilt.rotation.y)), wide = 1 + a.fan * 1.1 + a.kit * .5;
       shadow.position.set(.2, -.17, -.9 - a.kit * .8); shadow.rotation.z = a.rz; shadow.scale.set((.24 + .84 * turn) * wide, 1.04, 1);
       shadow.material.opacity = place.shadow * (1 - rise);

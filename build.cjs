@@ -16,11 +16,11 @@ const {renderToString} = require('react-dom/server');
 
   const assetUrl = file => '/' + path.relative(dist, path.resolve(__dirname, file)).split(path.sep).join('/');
 
-  // One fingerprinted module for the scroll sculptures and the interactive phone.
+  // One fingerprinted module for the 3D phone.
   // The prerendered page and the first frame don't need to download Three.js.
   const scenes = await esbuild.build({
     absWorkingDir: __dirname,
-    entryPoints: {scenes: 'src/scenes.js'},
+    entryPoints: {stage: 'src/stage/stage.js'},
     outdir: 'dist',
     entryNames: 'assets/[name]-[hash]',
     format: 'esm',
@@ -32,7 +32,7 @@ const {renderToString} = require('react-dom/server');
     logLevel: 'info',
   });
   const scenesJs = assetUrl(Object.keys(scenes.metafile.outputs)[0]);
-  const onDemandScenes = {name: 'on-demand-scenes', setup(build) { build.onResolve({filter: /\/scenes\.js$/}, () => ({path: scenesJs, external: true})); }};
+  const onDemandScenes = {name: 'on-demand-stage', setup(build) { build.onResolve({filter: /\/stage\/stage\.js$/}, () => ({path: scenesJs, external: true})); }};
 
   const client = await esbuild.build({
     absWorkingDir: __dirname,
@@ -70,7 +70,7 @@ const {renderToString} = require('react-dom/server');
   const html = template
     .replace('<!--app-html-->', rendered)
     .replace('<!--app-css-->', `<link rel="stylesheet" href="${css}">`)
-    .replace('<!--app-script-->', `<script defer src="${js}"></script>`);
+    .replace('<!--app-script-->', `<script defer src="${js}" onerror="showPlain()"></script>`);
   fs.writeFileSync(path.join(dist, 'index.html'), html);
   const headers = [
     '/*',

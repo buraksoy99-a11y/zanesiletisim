@@ -3,9 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script>document.documentElement.classList.add('js')</script>
+  <script>
+  // If the app never arrives, the services become a plain list. Whoever has scrolled past them stays where they are.
+  !function(root){
+    root.classList.add('js');
+    window.showPlain=function(){
+      var section=document.querySelector('.layers');
+      if(root.classList.contains('ready')||!root.classList.contains('js'))return;
+      var before=section&&section.getBoundingClientRect();
+      root.style.overflowAnchor='none';
+      root.classList.remove('js');
+      if(before&&before.top<0){
+        var after=section.getBoundingClientRect();
+        scrollBy({top:before.bottom<innerHeight?after.bottom-before.bottom:after.top,behavior:'instant'});
+      }
+      root.style.overflowAnchor='';
+    };
+    setTimeout(showPlain,6000);
+  }(document.documentElement);
+  </script>
   <meta name="robots" content="index, follow">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#e60000">
   <title>Zanes İletişim — Yetkili Vodafone Mağazaları | İstanbul</title>
   <meta name="description" content="İstanbul’un iki yakasında 6 yetkili Vodafone mağazası. 5G uyumlu telefonlar, güvenilir aksesuarlar, yeni hat, numara taşıma ve ev interneti için Zanes İletişim.">
   <meta name="author" content="Zanes İletişim">
@@ -20,6 +38,7 @@
   <meta name="twitter:title" content="Zanes İletişim — Yetkili Vodafone Mağazaları">
   <meta name="twitter:description" content="İstanbul’un 6 noktasında telefon, aksesuar ve tüm Vodafone işlemleriniz için yanınızdayız.">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preload" href="/assets/zanes-sans.woff2" as="font" type="font/woff2" crossorigin>
   <!--app-css-->
   <script type="application/ld+json">
   {

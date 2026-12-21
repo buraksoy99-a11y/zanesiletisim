@@ -42,10 +42,10 @@ export const clockDigits = now => `${pad(Math.floor(now / 60))}${pad(now % 60)}`
 
 export function openSummary(now) {
   const openCount = stores.filter(store => storeStatus(store, now).open).length;
-  if (openCount === stores.length) return 'Altı mağazamızın hepsi şu an açık.';
-  if (openCount > 0) return `Altı mağazamızın ${countWords[openCount]} şu an açık.`;
+  if (openCount === stores.length) return 'Altı mağazamızın hepsi şu an açık.';
+  if (openCount > 0) return `Altı mağazamızın ${countWords[openCount]} şu an açık.`;
   const first = stores.map(store => store.open).sort()[0];
-  return `Mağazalarımız şu an kapalı, ilk açılış ${first}.`;
+  return `Mağazalarımız şu an kapalı, ilk açılış ${first}.`;
 }
 
 // Approximate Istanbul sunrise/sunset for the sky; it only has to feel right, not be astronomical.

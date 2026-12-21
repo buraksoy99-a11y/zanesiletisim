@@ -70,7 +70,7 @@ const {renderToString} = require('react-dom/server');
   const html = template
     .replace('<!--app-html-->', rendered)
     .replace('<!--app-css-->', `<link rel="stylesheet" href="${css}">`)
-    .replace('<!--app-script-->', `<script defer src="${js}"></script>`);
+    .replace('<!--app-script-->', `<script defer src="${js}" onerror="document.documentElement.classList.remove('js')"></script>`);
   fs.writeFileSync(path.join(dist, 'index.html'), html);
   const headers = [
     '/*',

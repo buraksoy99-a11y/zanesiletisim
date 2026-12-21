@@ -4,6 +4,7 @@ import Icon from './Icon';
 import {prefersReducedMotion} from './motion';
 import {Slot} from './Stage';
 import {tell} from './stage-state';
+import {draft} from './draft';
 import {FEEDBACK_ENDPOINT, ratings, topics, COMMENT_MAX, TRAP_FIELD} from './feedback-fields';
 
 function Sent({rating, storeId, doneRef, onAgain}) {
@@ -27,7 +28,12 @@ export default function Feedback() {
   const [state, setState] = useState('idle');
 
   // Browsers validate natively until hydration; afterwards the page explains a missing rating itself.
-  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    setReady(true);
+    if (!draft) return;
+    setRating(draft.rating); setStoreId(draft.storeId); setPicked(draft.picked); setComment(draft.comment);
+    formRef.current.elements[TRAP_FIELD].value = draft.trap;
+  }, []);
   useEffect(() => {
     if (state === 'sent') {
       doneRef.current.focus({preventScroll:true});
@@ -36,14 +42,17 @@ export default function Feedback() {
     if (state === 'idle' && refocus.current) { refocus.current = false; formRef.current.querySelector('input[name="puan"]').focus(); }
   }, [state]);
 
+  // The answers stay as they were sent until the reply arrives.
+  const locked = state === 'sending';
   const choose = value => {
+    if (locked) return;
     setRating(value);
     if (state === 'missing') setState('idle');
   };
-  const toggle = topic => setPicked(list => list.includes(topic) ? list.filter(t => t !== topic) : [...list, topic]);
+  const toggle = topic => !locked && setPicked(list => list.includes(topic) ? list.filter(t => t !== topic) : [...list, topic]);
   const submit = async event => {
     event.preventDefault();
-    if (state === 'sending') return;
+    if (locked) return;
     if (rating === null) {
       setState('missing');
       // Keep the choices clear of the returning header. A smooth focus scroll
@@ -58,7 +67,8 @@ export default function Feedback() {
     try {
       const body = {puan:rating, magaza:storeId, konular:picked, yorum:comment.trim(), ...(trap ? {[TRAP_FIELD]:trap} : {})};
       const response = await fetch(FEEDBACK_ENDPOINT, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // Only the mail function's own answer counts; a stray page with status 200 does not.
+      if (!response.ok || (await response.json()).ok !== true) throw new Error(`HTTP ${response.status}`);
       setState('sent');
     } catch {
       setState('error');
@@ -77,7 +87,7 @@ export default function Feedback() {
       <h2 id="feedback-title">Ziyaretiniz nasıldı?</h2>
       {!sent && <p className="fb-note">Memnun kaldığınız ya da eksik gördüğünüz her şeyi kısaca yazabilirsiniz. Görüşleriniz doğrudan bize ulaşıyor.</p>}
       {sent ? <Sent rating={rating} storeId={storeId} doneRef={doneRef} onAgain={again} /> :
-      <form ref={formRef} className="fb-form" action={FEEDBACK_ENDPOINT} method="post" noValidate={ready} onSubmit={submit}>
+      <form ref={formRef} className={`fb-form${locked ? ' is-sending' : ''}`} action={FEEDBACK_ENDPOINT} method="post" noValidate={ready} onSubmit={submit}>
         <input className="fb-trap" type="text" name={TRAP_FIELD} tabIndex={-1} autoComplete="off" aria-hidden="true" />
         <fieldset className={`rate${state === 'missing' ? ' is-missing' : ''}`} aria-describedby={state === 'missing' ? 'fb-missing' : undefined}>
           <legend>Genel olarak nasıldı?</legend>
@@ -93,7 +103,7 @@ export default function Feedback() {
         <fieldset>
           <legend>Hangi mağazamıza uğradınız?</legend>
           <div className="chip-row">{stores.map(store => <label key={store.id} className="chip">
-            <input type="radio" name="magaza" value={store.id} checked={storeId === store.id} onChange={() => setStoreId(store.id)} /><span className="chip-face">{store.short}</span>
+            <input type="radio" name="magaza" value={store.id} checked={storeId === store.id} onChange={() => !locked && setStoreId(store.id)} /><span className="chip-face">{store.short}</span>
           </label>)}</div>
         </fieldset>
         <fieldset>
@@ -103,7 +113,7 @@ export default function Feedback() {
           </label>)}</div>
         </fieldset>
         <label className="fb-field"><span>Eklemek istediğiniz bir şey var mı?</span>
-          <textarea name="yorum" rows={3} maxLength={COMMENT_MAX} value={comment} onChange={event => setComment(event.target.value)} placeholder="İsteğe bağlı" />
+          <textarea name="yorum" rows={3} maxLength={COMMENT_MAX} readOnly={locked} value={comment} onChange={event => setComment(event.target.value)} placeholder="İsteğe bağlı" />
         </label>
         <button className="btn btn-red fb-send" type="submit" aria-busy={state === 'sending'}><Icon name="send" />{state === 'sending' ? 'Gönderiliyor…' : 'Gönder'}</button>
         {state === 'error' && <p className="fb-alert" role="alert">Gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin ya da bizi arayın: <a href={contact.phoneHref}>{contact.phone}</a></p>}

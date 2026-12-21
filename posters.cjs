@@ -10,15 +10,15 @@ const path = require('node:path');
     import {mount} from './stage/stage.js';
     import {stage} from './stage-state';
     Object.assign(stage, {layer:0, label:'Puanınız?'});
-    Promise.all(['Mona Sans', 'Mona Sans Wide'].map(name => document.fonts.load('800 80px "' + name + '"', 'ığşİ'))).then(() => mount(document.querySelector('canvas'), stage, () => () => {}, {reduced:true, onReady:() => { document.body.dataset.ready = 1; }}));
+    Promise.all(['Zanes Sans', 'Zanes Sans Wide'].map(name => document.fonts.load('800 80px "' + name + '"', 'ığşİ'))).then(() => mount(document.querySelector('canvas'), stage, () => () => {}, {reduced:true, onReady:() => { document.body.dataset.ready = 1; }}));
   `}})).outputFiles[0].text;
-  const font = fs.readFileSync(path.join(__dirname, 'public/assets/mona-sans-tr.woff2')).toString('base64');
+  const font = fs.readFileSync(path.join(__dirname, 'public/assets/zanes-sans.woff2')).toString('base64');
   const size = 1000;
   const chapters = [['hero', 'anasayfa'], ['layers', 'hizmetler'], ['stores', 'magazalar'], ['feedback', 'geribildirim'], ['call', 'iletisim']];
   const browser = await chromium.launch({channel:'chromium', args:['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']});
   const page = await browser.newPage({viewport:{width:1500, height:1300}});
   page.on('pageerror', error => { throw error; });
-  await page.setContent(`<style>@font-face{font-family:"Mona Sans";src:url(data:font/woff2;base64,${font});font-weight:200 900;font-stretch:75% 125%}@font-face{font-family:"Mona Sans Wide";src:url(data:font/woff2;base64,${font});font-weight:200 900;font-stretch:125%}
+  await page.setContent(`<style>@font-face{font-family:"Zanes Sans";src:url(data:font/woff2;base64,${font});font-weight:200 900;font-stretch:75% 125%}@font-face{font-family:"Zanes Sans Wide";src:url(data:font/woff2;base64,${font});font-weight:200 900;font-stretch:125%}
     body{margin:0}canvas{position:fixed;inset:0;width:100%;height:100%}section{height:1300px;display:grid;place-items:center}section div{width:${size}px;height:${size}px}</style>
     <canvas></canvas>${chapters.map(([id, section]) => `<section id="${section}"><div data-slot="${id}"></div></section>`).join('')}`);
   await page.addScriptTag({content:js});

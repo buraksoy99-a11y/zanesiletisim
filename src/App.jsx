@@ -47,6 +47,7 @@ function useNearestStore() {
 }
 
 export default function App() {
+  useEffect(() => document.documentElement.classList.add('ready'), []);
   const finder = useNearestStore();
   const now = useIstanbulMinutes();
   // The lock screen shows the real time in Istanbul and how many stores are open.

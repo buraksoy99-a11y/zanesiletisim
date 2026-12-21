@@ -9,7 +9,7 @@ Zanes İletişim'in (Vodafone Business Partner) kurumsal tanıtım sitesi. Aral�
 | Kaynak | `src/App.jsx`, tek sayfalık React |
 | CSS | Yerel `src/style.css` |
 | İkonlar | Yerel SVG bileşenleri |
-| Font | Yerel Mona Sans |
+| Font | Yerel Zanes Sans (Mona Sans'ın Türkçe alt kümesi; lisans asıl adı değiştirilmiş dosyada yasaklar) |
 | Deploy | esbuild + React prerender → Cloudflare Pages `dist/` |
 | Domain | `zanesiletisim.com` + `www` (Cloudflare DNS, Pages custom domain → `zanesiletisim.pages.dev`). Eski `zanesiletisim.info` 3 Kasım 2026'dan beri .com'a yönlenir ve 31 Ocak 2027'ye kadar kaldırılır; geribildirim göndericisi `geribildirim@zanesiletisim.info` (Email Routing yalnız .info'da) o tarihe kadar .com'a taşınır |
 | GitHub | `buraksoy99-a11y/zanesiletisim` |
@@ -31,7 +31,7 @@ sitemap.xml     — Basit sitemap (tek URL)
 
 ## Tasarım ve site bölümleri ("Tek telefon", Aralık 2026)
 
-- Sayfa boyunca tek bir gerçek zamanlı 3D telefon vardır; bölümler arkasından geçer. Renkler: Vodafone kırmızısı `#e60000`, açık gri `#edf0f3`, patlıcan `#230815`, SIM altını `#ffc24b`. Yazı: Mona Sans (yerel, Türkçe alt küme).
+- Sayfa boyunca tek bir gerçek zamanlı 3D telefon vardır; bölümler arkasından geçer. Renkler: Vodafone kırmızısı `#e60000`, açık gri `#edf0f3`, patlıcan `#230815`, SIM altını `#ffc24b`. Yazı: Zanes Sans.
 - `src/stage/` ayrı bir Three.js modülüdür: `phone.js` model ve aksesuarlar, `screens.js` telefon ekranına çizilenler, `stage.js` kaydırma ve hareket, `map-data.js` OpenStreetMap kıyı hattı (ODbL, alt bilgideki atıf kalmalı). React yalnız `src/stage-state.js` üzerinden konuşur.
 - Telefonun yeri `data-slot` kutularından okunur. 900px altında telefon uçmaz, kutusuyla kayar; diğer kutularda `public/poster/` görselleri durur. Model değişince `node posters.cjs` çalıştır.
 - WebGL yoksa aynı görseller kalır. JavaScript kapalıysa bütün metinler ve form çalışır. Hareket azaltma tercihine uyulur.

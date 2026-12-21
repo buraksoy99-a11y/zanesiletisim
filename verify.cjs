@@ -8,6 +8,7 @@ const output = path.join(__dirname,'artifacts');
 fs.mkdirSync(output,{recursive:true});
 let base = process.env.BASE_URL;
 let localServer;
+const plainPosts=[];
 const originalMaps = require('./tests/map-links.json');
 const report = {design:'tek-telefon',productionBuild:true,engines:[]};
 
@@ -15,6 +16,7 @@ async function startLocalServer() {
   const dist=path.join(__dirname,'dist');
   const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.webp':'image/webp','.woff2':'font/woff2','.txt':'text/plain','.xml':'application/xml'};
   localServer=http.createServer((request,response)=>{
+    if(request.method==='POST'){let body='';request.on('data',part=>{body+=part;}).on('end',()=>{plainPosts.push({url:request.url,body});response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});response.end('<h1>Teşekkürler</h1>');});return;}
     const pathname=decodeURIComponent(new URL(request.url,'http://localhost').pathname);
     const file=path.resolve(dist,'.'+(pathname==='/'?'/index.html':pathname));
     if(!file.startsWith(dist+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){response.writeHead(404);response.end();return;}
@@ -44,9 +46,25 @@ function watchErrors(page, errors) {
 }
 
 // The 3D phone draws, follows the page, sleeps when nothing changes, and hands over to stills when WebGL is lost or missing.
-async function checkStage(browser, errors) {
+async function checkStage(name, browser, errors) {
+  // Headless browsers often draw in software, which the page declines on purpose; first check that, then pose as a GPU.
+  const soft=await browser.newPage({viewport:{width:1280,height:800}});
+  await soft.goto(base);
+  await soft.waitForFunction(()=>document.documentElement.dataset.stage,null,{timeout:20000});
+  const software=await soft.evaluate(()=>{const gl=document.createElement('canvas').getContext('webgl2'),info=gl?.getExtension('WEBGL_debug_renderer_info');return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):gl?.getParameter(gl.RENDERER));});
+  if (software) {
+    assert.equal(await soft.evaluate(()=>document.documentElement.dataset.stage),'poster','Software rendering keeps the still images');
+    assert.equal(await soft.evaluate(()=>performance.getEntriesByType('resource').some(e=>/stage-/.test(e.name))),false,'Three.js is not downloaded for nothing');
+    assert.equal(await soft.locator('.finish').isVisible(),false,'Controls of the 3D phone are hidden without it');
+  }
+  await soft.close();
   const page=await browser.newPage({viewport:{width:1280,height:800}});
   watchErrors(page,errors);
+  await page.addInitScript(()=>{
+    const proto=WebGL2RenderingContext.prototype,read=proto.getParameter,get=HTMLCanvasElement.prototype.getContext;
+    proto.getParameter=function(key){return key===this.RENDERER||key===0x9246?'Test GPU':read.call(this,key);};
+    HTMLCanvasElement.prototype.getContext=function(type,options){return get.call(this,type,options&&{...options,failIfMajorPerformanceCaveat:false});};
+  });
   await page.addInitScript(()=>{
     const proto=WebGL2RenderingContext.prototype,draw=proto.drawElements;
     window.draws=0;
@@ -55,7 +73,10 @@ async function checkStage(browser, errors) {
   await page.goto(base);
   await page.waitForFunction(()=>document.documentElement.dataset.stage,null,{timeout:20000});
   const mode=await page.evaluate(()=>document.documentElement.dataset.stage);
+  // Every machine that runs these checks can draw the phone, except WebKit on Linux without a display server.
+  if (name==='chromium'||process.platform==='darwin') assert.equal(mode,'live','The 3D phone must run');
   if (mode==='live') {
+    assert.equal(await page.locator('.finish').isVisible(),true);
     const quiet=()=>page.waitForFunction(()=>new Promise(resolve=>{const n=window.draws;setTimeout(()=>resolve(window.draws===n),400);}),null,{timeout:20000});
     await quiet();
     assert.equal(await page.locator('.poster').first().evaluate(e=>getComputedStyle(e).visibility),'hidden');
@@ -77,10 +98,25 @@ async function checkStage(browser, errors) {
     await page.waitForTimeout(500);
     await page.mouse.up();
     await page.waitForSelector('.flip[aria-pressed="false"]');
-    const lost=await page.locator('.stage').evaluate(c=>{const ext=c.getContext('webgl2').getExtension('WEBGL_lose_context');ext?.loseContext();return !!ext;});
+    // Choosing less motion while the page is open stops the phone from following the mouse.
+    await quiet();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await quiet();
+    let still=await page.evaluate(()=>window.draws);
+    await page.mouse.move(200,300); await page.mouse.move(900,500); await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(()=>window.draws),still,'No motion after the visitor asks for less');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    // Losing the GPU in the accessories step brings the stills back without stray labels; getting it back restarts the phone.
+    await page.locator('.layers h3 button').nth(1).click();
+    await page.waitForFunction(()=>+document.querySelector('.tag-kilif').style.opacity===1);
+    const lost=await page.locator('.stage').evaluate(c=>{window.loser=c.getContext('webgl2').getExtension('WEBGL_lose_context');window.loser?.loseContext();return !!window.loser;});
     if (lost) {
       await page.waitForSelector('html[data-stage="poster"]');
       assert.equal(await page.locator('.poster').first().evaluate(e=>getComputedStyle(e).visibility),'visible');
+      assert.deepEqual(await page.locator('.tag').evaluateAll(es=>es.map(e=>getComputedStyle(e).opacity)),['0','0','0','0'],'Labels leave with the 3D phone');
+      await page.waitForTimeout(200);
+      await page.evaluate(()=>window.loser.restoreContext());
+      await page.waitForSelector('html[data-stage="live"]',{timeout:15000});
     }
   }
   await page.close();
@@ -163,6 +199,111 @@ async function checkFeedbackFunction() {
   report.feedbackFunction={mailed:true,plainForm:true,rejectsInvalid:true,originChecked:true,botTrap:true,failureIs503:true,mailer:true};
 }
 
+// Slow or broken connections, short landscape screens and half-finished answers.
+async function checkResilience(name, browser, errors) {
+  const services=page=>page.locator('.layer-text p').evaluateAll(es=>es.map(e=>{e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect();return getComputedStyle(e.parentElement).visibility==='visible'&&r.height>20&&r.top>=0&&r.bottom<=innerHeight;}));
+  const landscape=async()=>{
+    for (const viewport of [{width:844,height:390},{width:667,height:331},{width:932,height:430}]) {
+      const page=await browser.newPage({viewport}); watchErrors(page,errors); await withoutStage(page);
+      await page.goto(base); await settle(page);
+      assert.deepEqual(await services(page),[true,true,true],`${name} ${viewport.width}×${viewport.height}: every service text can be read`);
+      await page.locator('.layers h3 button').nth(2).click();
+      await page.waitForSelector('.layers li:nth-child(3).is-active');
+      await page.close();
+    }
+  };
+  const slow=async()=>{
+    // Answers given before the script arrives survive it.
+    const page=await browser.newPage({viewport:{width:1280,height:900}}); watchErrors(page,errors); await withoutStage(page);
+    let release; const held=new Promise(resolve=>{release=resolve;});
+    await page.route('**/assets/app-*.js',async route=>{await held;await route.continue();});
+    await page.goto(base,{waitUntil:'commit'}); await page.waitForSelector('.footer');
+    await page.locator('.bar').nth(3).click();
+    await page.locator('.chip',{hasText:'Akasya'}).click(); await page.locator('.chip',{hasText:'İşlem hızı'}).click(); await page.locator('.chip',{hasText:'Fiyatlar'}).click();
+    await page.locator('.fb-form textarea').fill('Yavaş bağlantı');
+    release(); await settle(page);
+    await page.waitForFunction(()=>document.querySelectorAll('.bar.is-full').length===4);
+    assert.deepEqual(await page.locator('.fb-form input:checked').evaluateAll(es=>es.map(e=>e.value)),['4','akasya','İşlem hızı','Fiyatlar']);
+    assert.equal(await page.locator('.fb-form textarea').inputValue(),'Yavaş bağlantı');
+    await page.close();
+  };
+  const blocked=async()=>{
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    await page.route('**/assets/app-*.js',route=>route.abort());
+    await page.goto(base); await page.waitForFunction(()=>!document.documentElement.classList.contains('js'));
+    assert.deepEqual(await services(page),[true,true,true],`${name}: services stay readable when the script fails`);
+    await page.close();
+  };
+  const sending=async()=>{
+    // Answers are frozen while they are being sent, a double click sends once, and only the mail function's own answer counts.
+    const page=await browser.newPage({viewport:{width:1280,height:900}}); page.on('pageerror',e=>errors.push(e.message)); await withoutStage(page);
+    let release; const posts=[]; let reply={status:200,contentType:'text/html',body:'<p>ok</p>'};
+    await page.route('**/api/geribildirim',async route=>{posts.push(route.request().postDataJSON());await new Promise(resolve=>{release=resolve;});await route.fulfill(reply);});
+    await page.goto(base); await settle(page);
+    await page.locator('.bar').nth(4).click(); await page.locator('.chip',{hasText:'Akasya'}).click();
+    await page.locator('.fb-send').click(); await page.waitForSelector('.fb-send[aria-busy="true"]');
+    await page.locator('.bar').nth(0).click(); await page.locator('.chip',{hasText:'Cevahir'}).click(); await page.locator('.fb-send').click();
+    assert.deepEqual(await page.locator('.fb-form input:checked').evaluateAll(es=>es.map(e=>e.value)),['5','akasya']);
+    release(); await page.waitForSelector('.fb-form > .fb-alert');
+    assert.equal(posts.length,1,'One click, one message');
+    reply={status:200,contentType:'application/json',body:'{"ok":true}'};
+    await page.locator('.fb-send').dblclick(); await page.waitForSelector('.fb-send[aria-busy="true"]'); await page.waitForTimeout(100); release();
+    await page.waitForSelector('.fb-done');
+    assert.equal(posts.length,2); assert.equal(await page.locator('.delivery-store').textContent(),'Akasya');
+    await page.close();
+  };
+  const plainForm=async()=>{
+    // Without JavaScript the browser itself posts the form. Only against the local server: a live address would send a real mail.
+    if(!localServer) return;
+    const page=await browser.newPage({javaScriptEnabled:false,viewport:{width:390,height:844}});
+    await page.goto(base); await page.locator('.bar').nth(1).click(); await page.locator('.chip',{hasText:'Cevahir'}).click(); await page.locator('.fb-form textarea').fill(name); await page.locator('.fb-send').click();
+    await page.waitForSelector('text=Teşekkürler');
+    const sent=plainPosts.map(post=>[post.url,...['puan','magaza','yorum'].map(key=>new URLSearchParams(post.body).get(key))]).filter(post=>post[3]===name);
+    assert.deepEqual(sent,[['/api/geribildirim','2','cevahir',name]]);
+    await page.close();
+  };
+  const location=async()=>{
+    // The location answer never slides the copy under the giant words.
+    for (const [width,height] of [[1280,720],[1024,768],[1366,680],[1920,1080]]) {
+      const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'}); watchErrors(page,errors); await withoutStage(page);
+      await page.addInitScript(()=>{navigator.geolocation.getCurrentPosition=(_,reject)=>reject({code:1});});
+      await page.goto(base); await settle(page);
+      await page.locator('.hero .btn-white').click(); await page.waitForSelector('.hero .geo-message a');
+      const gap=await page.evaluate(()=>{const size=parseFloat(getComputedStyle(document.querySelector('h1')).fontSize),bottom=Math.max(...[...document.querySelectorAll('h1 .line > span')].map(e=>{const r=document.createRange();r.selectNodeContents(e);const b=r.getBoundingClientRect();return b.top+b.height/2+size*.52;}));return document.querySelector('.partner').getBoundingClientRect().top-bottom;});
+      assert.ok(gap>=6,`${name} ${width}×${height}: location message pushes the copy into the title (${gap})`);
+      await page.close();
+    }
+  };
+  const menu=async()=>{
+    // The page holds still behind the open menu, and the menu's own focus ring can be seen.
+    const page=await browser.newPage({viewport:{width:390,height:844}}); watchErrors(page,errors); await withoutStage(page);
+    await page.goto(base); await settle(page);
+    await page.evaluate(()=>scrollTo({top:900,behavior:'instant'})); await page.waitForSelector('.header[data-at="away"]');
+    await page.evaluate(()=>scrollTo({top:700,behavior:'instant'})); await page.waitForSelector('.header[data-at="back"]');
+    await page.waitForTimeout(350);
+    await page.locator('.menu-toggle').click(); await page.keyboard.press('Shift'); await page.locator('.menu-close').focus();
+    assert.equal(await page.locator('.menu-close').evaluate(e=>getComputedStyle(e).outlineColor),'rgb(255, 255, 255)');
+    const before=await page.evaluate(()=>scrollY);
+    await page.mouse.move(200,400); await page.mouse.wheel(0,440); await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(()=>scrollY),before,'The page does not scroll behind the menu');
+    await page.keyboard.press('Escape'); await page.waitForSelector('.menu-toggle[aria-expanded="false"]');
+    assert.equal(await page.evaluate(()=>document.activeElement.className),'menu-toggle');
+    assert.equal(await page.locator('.menu a[href="#iletisim"]').isVisible(),false,'A closed menu is out of reach');
+    await page.close();
+  };
+  const noFont=async()=>{
+    for (const width of [390,1280]) {
+      const page=await browser.newPage({viewport:{width,height:844}}); await withoutStage(page);
+      await page.route('**/*.woff2',route=>route.abort());
+      await page.goto(base); await page.waitForSelector('.menu-toggle',{state:'attached'});
+      const r=await page.locator('.big-phone').evaluate(e=>{const g=document.createRange();g.selectNodeContents(e);const b=g.getBoundingClientRect();return [b.left,innerWidth-b.right];});
+      assert.ok(r.every(v=>v>=0),`${name} ${width}: the phone number fits without the web font (${r})`);
+      await page.close();
+    }
+  };
+  await Promise.all([landscape(),slow(),blocked(),sending(),plainForm(),location(),menu(),noFont()]);
+}
+
 async function checkEngine(name, engine) {
   const browser=await engine.launch({headless:true});
   const errors=[];
@@ -186,7 +327,8 @@ async function checkEngine(name, engine) {
   await staticPage.close();
   result.withoutJavaScript=true;
 
-  const stage=checkStage(browser,errors);
+  // These run beside the checks below; a failure in either must reach the end of this function.
+  const beside=Promise.all([checkStage(name,browser,errors),checkResilience(name,browser,errors)]); beside.catch(()=>{});
 
   // Geometry matrix: no overflow, clipped text or overlapping controls, on tall and short screens.
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
@@ -195,7 +337,7 @@ async function checkEngine(name, engine) {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto(base);
   await settle(page);
-  for (const [width,height] of [[320,640],[360,740],[375,667],[390,844],[430,932],[540,900],[600,960],[760,1000],[761,1000],[768,1024],[900,800],[960,700],[961,700],[1024,768],[1180,820],[1181,820],[1280,720],[1366,680],[1440,900],[1920,1080],[2560,1300]]) {
+  for (const [width,height] of [[320,640],[360,740],[375,667],[390,844],[430,932],[540,900],[600,960],[760,1000],[761,1000],[768,1024],[900,800],[960,700],[961,700],[1024,768],[1180,820],[1181,820],[1280,720],[1366,680],[1440,900],[1920,1080],[2560,1300],[844,390],[932,430]]) {
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const g=await page.evaluate(()=>{
@@ -234,6 +376,8 @@ async function checkEngine(name, engine) {
   assert.equal((await page.locator('h1').innerText()).replace(/\s+/g,' ').trim(),'Hep bağlı. Hep yakın.');
   assert.equal(await page.locator('.hero').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(230, 0, 0)');
   assert.equal(await page.locator('svg:not([aria-hidden="true"])').count(),0);
+  assert.deepEqual(await page.locator('.poster').evaluateAll(es=>Promise.all(es.map(async e=>{const i=new Image();i.src=e.src;await i.decode();return i.naturalWidth>600;}))),[true,true,true,true,true]);
+  assert.equal(await page.locator('.big-phone').getAttribute('href'),'tel:+905453636464');
   assert.deepEqual((await page.locator('.directions').evaluateAll(links=>links.map(a=>a.getAttribute('href')))).sort(),[...originalMaps].sort());
   assert.equal(await page.locator('.hero h1 span span').first().evaluate(e=>getComputedStyle(e).animationName),'none','Reduced motion stops the opening');
   await page.screenshot({path:`${output}/zanes-desktop-${name}.png`});
@@ -361,7 +505,7 @@ async function checkEngine(name, engine) {
   await touchContext.close();
   result.touch=true;
 
-  result.stage=await stage;
+  result.resilience=true; [result.stage]=await beside;
   assert.deepEqual(errors,[],`${name} browser errors`);
   await browser.close();
   return result;
@@ -371,7 +515,7 @@ async function checkEngine(name, engine) {
   await checkFeedbackFunction();
   if(!base) await startLocalServer();
   const builtHtml=fs.readFileSync(path.join(__dirname,'dist/index.html'),'utf8');
-  assert.ok(builtHtml.includes('id="hero-title"')&&(builtHtml.match(/class="station/g)||[]).length>=6,'The built document must include real content before hydration');
+  assert.ok(builtHtml.includes('id="hero-title"')&&(builtHtml.match(/<li class="station[ "]/g)||[]).length===6,'The built document must include real content before hydration');
   assert.ok(!builtHtml.includes('noindex'));
   assert.ok(builtHtml.includes('href="https://zanesiletisim.com/"'));
   assert.ok(builtHtml.includes('<!--email_off--><div id="root">')&&builtHtml.includes('<!--/email_off-->'),'Preserve React HTML under Cloudflare email obfuscation');

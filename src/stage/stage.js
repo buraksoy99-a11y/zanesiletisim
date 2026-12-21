@@ -32,8 +32,8 @@ function studio(pmrem, {wall, fill, floor}) {
   return target.texture;
 }
 
-export function mount(canvas, state, subscribe, {reduced = false, onReady} = {}) {
-  const renderer = new WebGLRenderer({canvas, alpha:true, antialias:true, powerPreference:'high-performance'});
+export function mount(canvas, state, subscribe, {context, reduced = false, arrived = false, onReady} = {}) {
+  const renderer = new WebGLRenderer({canvas, context, alpha:true, antialias:true, powerPreference:'high-performance'});
   renderer.toneMapping = NeutralToneMapping;
   renderer.setClearColor(0, 0);
   const scene = new Scene(), camera = new PerspectiveCamera(FOV, 1, 1, 200);
@@ -70,7 +70,7 @@ export function mount(canvas, state, subscribe, {reduced = false, onReady} = {})
   };
 
   // Animated values chase their targets; the loop sleeps once everything has arrived.
-  const a = {fan:0, kit:0, line:0, ry:0, rx:0, rz:0, spin:0, px:0, py:0, level:0, mx:535, my:600, mz:1.75, bars:0, arrive:reduced ? 1 : 0};
+  const a = {fan:0, kit:0, line:0, ry:0, rx:0, rz:0, spin:0, px:0, py:0, level:0, mx:535, my:600, mz:1.75, bars:0, arrive:reduced || arrived ? 1 : 0};
   const goal = {...a, arrive:1};
   let W = 0, H = 0, dpr = 1, frame = 0, last = 0, dirty = true, chapter = null, painted = '', ring = 0, rung = false, snap = false, drag = null, dead = false, env = '';
 
@@ -193,7 +193,9 @@ export function mount(canvas, state, subscribe, {reduced = false, onReady} = {})
         const q = at.clone(); node.localToWorld(q); q.project(camera);
         const base = el.offsetParent.getBoundingClientRect();
         const half = el.offsetWidth / 2 + 10, x = clamp((q.x + 1) / 2 * W, half, W - half);
-        el.style.transform = `translate(${(x - base.left).toFixed(1)}px, ${((1 - q.y) / 2 * H - base.top).toFixed(1)}px) translate(-50%, -50%)`;
+        // Labels stay inside their slot, clear of the text next to it.
+        const tall = el.offsetHeight / 2 + 4, y = clamp((1 - q.y) / 2 * H - base.top, tall, base.height - tall);
+        el.style.transform = `translate(${(x - base.left).toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       }
       if (onReady) { const cb = onReady; onReady = null; cb(); }
     }
@@ -217,16 +219,17 @@ export function mount(canvas, state, subscribe, {reduced = false, onReady} = {})
   addEventListener('pointermove', hover, {passive:true}); addEventListener('scroll', wake, {passive:true}); addEventListener('resize', resize);
   const off = subscribe(patch => {
     if (patch.finish) { phone.setFinish(state.finish); painted = ''; }
+    if ('reduced' in patch) { reduced = patch.reduced; if (reduced) { ring = 0; goal.px = goal.py = 0; } }
     if (patch.ring && !reduced) ring = performance.now() + 3000;
     wake();
   });
-  const lost = e => { e.preventDefault(); destroy(); document.documentElement.dataset.stage = 'poster'; };
-  canvas.addEventListener('webglcontextlost', lost);
   function destroy() {
     dead = true; cancelAnimationFrame(frame); off();
     removeEventListener('pointermove', hover); removeEventListener('scroll', wake); removeEventListener('resize', resize);
     grip.removeEventListener('pointerdown', down); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
-    canvas.removeEventListener('webglcontextlost', lost); renderer.dispose();
+    // Leave the slots to their still images.
+    labels.forEach(({el}) => el.removeAttribute('style')); slots.forEach(({slot}) => slot.removeAttribute('data-on'));
+    renderer.dispose();
   }
   resize();
   return destroy;

@@ -21,6 +21,7 @@ export default function Nav() {
     let last = Math.max(0, scrollY);
     // Hidden while reading down, back as soon as the visitor scrolls up.
     const update = () => {
+      if (dialog.current?.open) return;
       const y = Math.max(0, scrollY), top = y < 60;
       if (!top && Math.abs(y - last) < 8) return;
       bar.current.dataset.at = top ? 'top' : y > last ? 'away' : 'back';

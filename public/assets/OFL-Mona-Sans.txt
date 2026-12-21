@@ -1,3 +1,5 @@
+zanes-sans.woff2 is a Turkish subset of Mona Sans, renamed because the licence reserves the original name.
+
 Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans), with Reserved Font Name "Mona"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -5,7 +5,7 @@ export const SW = 768, SH = 1656;
 const RED = '#e60000', INK = '#230815', ICE = '#edf0f3', GOLD = '#ffc24b';
 const Z_PATH = 'M11 16Q11 13 14 13L50 13Q53 13 53 16L53 19.6Q53 22 51.08 23.44L30.92 38.56Q29 40 31.4 40L50 40Q53 40 53 43L53 48Q53 51 50 51L14 51Q11 51 11 48L11 44.4Q11 42 12.92 40.56L33.08 25.44Q35 24 32.6 24L14 24Q11 24 11 21Z';
 // Safari ignores the stretch keyword in canvas fonts, so the wide cut is its own family.
-const font = (weight, size, stretch) => `${weight} ${size}px ${stretch ? '"Mona Sans Wide"' : '"Mona Sans"'}, sans-serif`;
+const font = (weight, size, stretch) => `${weight} ${size}px ${stretch ? '"Zanes Sans Wide"' : '"Zanes Sans"'}, sans-serif`;
 
 export const project = store => ({
   x:(store.lng - bounds.west) / (bounds.east - bounds.west) * 1000,

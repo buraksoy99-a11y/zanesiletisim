@@ -10,10 +10,17 @@ const layers = [
 ];
 const labels = [['koruyucu', 'Ekran koruyucu'], ['kilif', 'Kılıf'], ['sarj', 'Şarj'], ['kulaklik', 'Kulaklık']];
 
+// Short landscape screens have no room to pin the section, so there all three texts simply follow each other.
+const isPinned = section => getComputedStyle(section.firstElementChild).position === 'sticky';
+
 export default function Layers() {
   const track = useRef(null), [active, setActive] = useState(0);
   useEffect(() => {
     const update = () => {
+      if (!isPinned(track.current)) {
+        const passed = [...track.current.querySelectorAll('li')].filter(li => li.getBoundingClientRect().top < innerHeight * .5).length;
+        return setActive(Math.max(0, passed - 1));
+      }
       const box = track.current.getBoundingClientRect(), room = box.height - innerHeight;
       if (room <= 0) return;
       setActive(Math.min(2, Math.max(0, Math.floor(-box.top / room * 3))));
@@ -24,6 +31,7 @@ export default function Layers() {
   }, []);
   useEffect(() => tell({layer:active}), [active]);
   const go = i => {
+    if (!isPinned(track.current)) return track.current.querySelectorAll('li')[i].scrollIntoView({behavior:prefersReducedMotion() ? 'auto' : 'smooth', block:'center'});
     const box = track.current.getBoundingClientRect();
     scrollTo({top:scrollY + box.top + (box.height - innerHeight) * (i + .5) / 3, behavior:prefersReducedMotion() ? 'auto' : 'smooth'});
   };

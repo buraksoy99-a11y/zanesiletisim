@@ -260,9 +260,14 @@ async function checkResilience(name, browser, errors) {
       // The page hears about the scroll one frame later.
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       for (const [width,height] of [[844,390],[390,844],[768,1024],[1024,768]]) {
-        await page.setViewportSize({width,height}); await page.waitForTimeout(700);
-        const seen=await page.locator('.layers li').nth(i).evaluate(li=>{const r=li.getBoundingClientRect();return {active:li.className,inside:r.top>=0&&r.bottom<=innerHeight,text:getComputedStyle(li.querySelector('.layer-text')).visibility};});
-        assert.deepEqual(seen,{active:'is-active',inside:true,text:'visible'},`${name}: service ${i+1} is lost after turning to ${width}×${height}`);
+        await page.setViewportSize({width,height});
+        const look=()=>page.locator('.layers li').nth(i).evaluate(li=>{const r=li.getBoundingClientRect();return {active:li.className,inside:r.top>=0&&r.bottom<=innerHeight,text:getComputedStyle(li.querySelector('.layer-text')).visibility};});
+        const right={active:'is-active',inside:true,text:'visible'}, until=Date.now()+5000;
+        // Text and layout settle within half a second; a busy machine may need longer. It then has to stay there.
+        let seen=await look();
+        while (JSON.stringify(seen)!==JSON.stringify(right)&&Date.now()<until) { await page.waitForTimeout(100); seen=await look(); }
+        await page.waitForTimeout(300); seen=await look();
+        assert.deepEqual(seen,right,`${name}: service ${i+1} is lost after turning to ${width}×${height}`);
       }
       await page.close();
     }
@@ -367,8 +372,11 @@ async function checkEngine(name, engine) {
   await staticPage.close();
   result.withoutJavaScript=true;
 
+  // The CI machine draws the 3D phone on its processor, so there it gets the machine to itself first.
+  const stageMode=checkStage(name,browser,errors); stageMode.catch(()=>{});
+  if (process.env.CI) await stageMode;
   // These run beside the checks below; a failure in either must reach the end of this function.
-  const beside=Promise.all([checkStage(name,browser,errors),checkResilience(name,browser,errors)]); beside.catch(()=>{});
+  const beside=Promise.all([stageMode,checkResilience(name,browser,errors)]); beside.catch(()=>{});
 
   // Geometry matrix: no overflow, clipped text or overlapping controls, on tall and short screens.
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
@@ -561,7 +569,8 @@ async function checkEngine(name, engine) {
   assert.ok(builtHtml.includes('<!--email_off--><div id="root">')&&builtHtml.includes('<!--/email_off-->'),'Preserve React HTML under Cloudflare email obfuscation');
   assert.ok(!fs.readdirSync(path.join(__dirname,'dist/assets')).some(file=>file.endsWith('.map')));
   const engines=Object.entries({chromium,webkit}).filter(([name])=>!process.env.ENGINE||process.env.ENGINE===name);
-  report.engines=await Promise.all(engines.map(([name,engine])=>checkEngine(name,engine)));
+  if (process.env.CI) for (const [name,engine] of engines) report.engines.push(await checkEngine(name,engine));
+  else report.engines=await Promise.all(engines.map(([name,engine])=>checkEngine(name,engine)));
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));
   localServer?.close();

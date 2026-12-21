@@ -189,6 +189,9 @@ html:has(.menu[open]) { overflow: hidden; }
 
 /* The location answer takes the place of the introduction, so nothing moves up under the giant words. */
 @media (min-width: 901px) { .hero-copy:has(.geo-message:not(:empty)) .lede { display: none; } }
+/* Both buttons share a row where the phone leaves room; on small low screens the introduction gives way to the giant words. */
+@media (min-width: 1260px) { .hero .actions { flex-wrap: nowrap; } .hero .btn { padding: 0 clamp(11px, 1vw, 17px); white-space: nowrap; } }
+@media (min-width: 901px) and (max-width: 1259px) and (max-height: 720px) { .lede { display: none; } }
 /* The controls would sit in the phone's path on its way to the next section. */
 @media (min-width: 901px) {
   .js .finish { transition: opacity .2s, visibility 0s; }

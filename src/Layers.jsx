@@ -14,27 +14,31 @@ const labels = [['koruyucu', 'Ekran koruyucu'], ['kilif', 'Kılıf'], ['sarj', '
 const isPinned = section => getComputedStyle(section.firstElementChild).position === 'sticky';
 
 export default function Layers() {
-  const track = useRef(null), [active, setActive] = useState(0);
+  const track = useRef(null), last = useRef({}), [active, setActive] = useState(0);
+  const go = (i, behavior = prefersReducedMotion() ? 'auto' : 'smooth') => {
+    if (!isPinned(track.current)) return track.current.querySelectorAll('li')[i].scrollIntoView({behavior, block:'center'});
+    const box = track.current.getBoundingClientRect();
+    scrollTo({top:scrollY + box.top + (box.height - innerHeight) * (i + .5) / 3, behavior});
+  };
   useEffect(() => {
     const update = () => {
-      if (!isPinned(track.current)) {
-        const passed = [...track.current.querySelectorAll('li')].filter(li => li.getBoundingClientRect().top < innerHeight * .5).length;
-        return setActive(Math.max(0, passed - 1));
+      const pinned = isPinned(track.current), before = last.current;
+      // Turning the phone changes the height of this section; stay with the service that was being read.
+      if (before.reading && (before.width !== innerWidth || before.pinned !== pinned)) {
+        last.current = {...before, width:innerWidth, pinned};
+        return go(before.active, 'instant');
       }
       const box = track.current.getBoundingClientRect(), room = box.height - innerHeight;
-      if (room <= 0) return;
-      setActive(Math.min(2, Math.max(0, Math.floor(-box.top / room * 3))));
+      const passed = () => [...track.current.querySelectorAll('li')].filter(li => li.getBoundingClientRect().top < innerHeight * .5).length - 1;
+      const now = Math.min(2, Math.max(0, pinned ? Math.floor(-box.top / room * 3) : passed()));
+      last.current = {active:now, pinned, width:innerWidth, reading:box.top < innerHeight / 2 && box.bottom > innerHeight / 2};
+      setActive(now);
     };
     update();
     addEventListener('scroll', update, {passive:true}); addEventListener('resize', update);
     return () => { removeEventListener('scroll', update); removeEventListener('resize', update); };
   }, []);
   useEffect(() => tell({layer:active}), [active]);
-  const go = i => {
-    if (!isPinned(track.current)) return track.current.querySelectorAll('li')[i].scrollIntoView({behavior:prefersReducedMotion() ? 'auto' : 'smooth', block:'center'});
-    const box = track.current.getBoundingClientRect();
-    scrollTo({top:scrollY + box.top + (box.height - innerHeight) * (i + .5) / 3, behavior:prefersReducedMotion() ? 'auto' : 'smooth'});
-  };
   return <section className="layers" id="hizmetler" ref={track} aria-labelledby="layers-title">
     <div className="layers-view">
       <div className="layers-copy">

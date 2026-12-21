@@ -74,10 +74,11 @@ export default function Feedback() {
       setState('error');
     }
   };
-  const again = () => { refocus.current = true; setRating(null); setStoreId(null); setPicked([]); setComment(''); setState('idle'); };
+  const again = () => { refocus.current = true; setRating(null); setPreview(null); setStoreId(null); setPicked([]); setComment(''); setState('idle'); };
 
   const sent = state === 'sent';
-  const level = preview ?? rating ?? 0;
+  // Hovering previews a rating only while it can still be changed.
+  const level = (locked || sent ? null : preview) ?? rating ?? 0;
   // The phone answers with the same reception bars.
   useEffect(() => tell({level, label:sent ? 'Teşekkürler' : level ? ratings[level - 1] : 'Puanınız?', sent}), [level, sent]);
   const question = rating === null || rating === 3 ? 'Neler öne çıktı?' : rating <= 2 ? 'Neyi düzeltelim?' : 'Neyi beğendiniz?';

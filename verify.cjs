@@ -234,6 +234,39 @@ async function checkResilience(name, browser, errors) {
     assert.deepEqual(await services(page),[true,true,true],`${name}: services stay readable when the script fails`);
     await page.close();
   };
+  const late=async()=>{
+    // The page gives up on a very late script after six seconds; whoever is writing or reading below must not be moved.
+    const page=await browser.newPage({viewport:{width:390,height:844}}); watchErrors(page,errors); await withoutStage(page);
+    let release; const held=new Promise(resolve=>{release=resolve;});
+    await page.route('**/assets/app-*.js',async route=>{await held;await route.continue();});
+    await page.goto(base,{waitUntil:'commit'}); await page.waitForSelector('.footer');
+    const field=page.locator('.fb-form textarea'); await field.fill('Geç gelen betik');
+    await field.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+    const top=()=>field.evaluate(e=>e.getBoundingClientRect().top), before=await top();
+    await page.waitForFunction(()=>!document.documentElement.classList.contains('js')); await page.waitForTimeout(200);
+    assert.ok(Math.abs(await top()-before)<2,`${name}: the field being written in moved from ${before} to ${await top()}`);
+    release(); await settle(page);
+    assert.equal(await field.inputValue(),'Geç gelen betik');
+    await page.close();
+  };
+  const turning=async()=>{
+    // Turning the phone keeps the service that was being read, in both directions.
+    for (const i of [0,1,2]) {
+      const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}); watchErrors(page,errors); await withoutStage(page);
+      await page.goto(base); await settle(page);
+      await page.locator('.layers h3 button').nth(i).evaluate(e=>e.click());
+      await page.waitForSelector(`.layers li:nth-child(${i+1}).is-active`);
+      await page.waitForFunction(()=>Math.abs(document.querySelector('.layers-view').getBoundingClientRect().top)<2);
+      // The page hears about the scroll one frame later.
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      for (const [width,height] of [[844,390],[390,844],[768,1024],[1024,768]]) {
+        await page.setViewportSize({width,height}); await page.waitForTimeout(700);
+        const seen=await page.locator('.layers li').nth(i).evaluate(li=>{const r=li.getBoundingClientRect();return {active:li.className,inside:r.top>=0&&r.bottom<=innerHeight,text:getComputedStyle(li.querySelector('.layer-text')).visibility};});
+        assert.deepEqual(seen,{active:'is-active',inside:true,text:'visible'},`${name}: service ${i+1} is lost after turning to ${width}×${height}`);
+      }
+      await page.close();
+    }
+  };
   const sending=async()=>{
     // Answers are frozen while they are being sent, a double click sends once, and only the mail function's own answer counts.
     const page=await browser.newPage({viewport:{width:1280,height:900}}); page.on('pageerror',e=>errors.push(e.message)); await withoutStage(page);
@@ -242,14 +275,21 @@ async function checkResilience(name, browser, errors) {
     await page.goto(base); await settle(page);
     await page.locator('.bar').nth(4).click(); await page.locator('.chip',{hasText:'Akasya'}).click();
     await page.locator('.fb-send').click(); await page.waitForSelector('.fb-send[aria-busy="true"]');
-    await page.locator('.bar').nth(0).click(); await page.locator('.chip',{hasText:'Cevahir'}).click(); await page.locator('.fb-send').click();
+    await page.locator('.bar').nth(0).click(); await page.waitForTimeout(100); assert.equal(await page.locator('.bar.is-full').count(),5,'Hovering does not repaint a rating that is being sent');
+    await page.locator('.chip',{hasText:'Cevahir'}).click(); await page.locator('.fb-send').click();
     assert.deepEqual(await page.locator('.fb-form input:checked').evaluateAll(es=>es.map(e=>e.value)),['5','akasya']);
     release(); await page.waitForSelector('.fb-form > .fb-alert');
     assert.equal(posts.length,1,'One click, one message');
+    for (const body of ['{"ok":false}','{"ok":"true"}']) {
+      reply={status:200,contentType:'application/json',body}; const before=posts.length;
+      await page.locator('.fb-send').click(); await page.waitForSelector('.fb-send[aria-busy="true"]'); await page.waitForTimeout(100); release();
+      await page.waitForSelector('.fb-form > .fb-alert'); assert.equal(posts.length,before+1);
+      assert.equal(await page.locator('.fb-done').count(),0,`${body} is not a success`);
+    }
     reply={status:200,contentType:'application/json',body:'{"ok":true}'};
     await page.locator('.fb-send').dblclick(); await page.waitForSelector('.fb-send[aria-busy="true"]'); await page.waitForTimeout(100); release();
     await page.waitForSelector('.fb-done');
-    assert.equal(posts.length,2); assert.equal(await page.locator('.delivery-store').textContent(),'Akasya');
+    assert.equal(posts.length,4); assert.equal(await page.locator('.delivery-store').textContent(),'Akasya');
     await page.close();
   };
   const plainForm=async()=>{
@@ -264,7 +304,7 @@ async function checkResilience(name, browser, errors) {
   };
   const location=async()=>{
     // The location answer never slides the copy under the giant words.
-    for (const [width,height] of [[1280,720],[1024,768],[1366,680],[1920,1080]]) {
+    for (const [width,height] of [[1280,640],[1280,720],[1024,640],[1024,768],[1366,680],[1920,1080]]) {
       const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'}); watchErrors(page,errors); await withoutStage(page);
       await page.addInitScript(()=>{navigator.geolocation.getCurrentPosition=(_,reject)=>reject({code:1});});
       await page.goto(base); await settle(page);
@@ -301,7 +341,7 @@ async function checkResilience(name, browser, errors) {
       await page.close();
     }
   };
-  await Promise.all([landscape(),slow(),blocked(),sending(),plainForm(),location(),menu(),noFont()]);
+  await Promise.all([landscape(),slow(),late(),turning(),blocked(),sending(),plainForm(),location(),menu(),noFont()]);
 }
 
 async function checkEngine(name, engine) {
@@ -337,7 +377,7 @@ async function checkEngine(name, engine) {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto(base);
   await settle(page);
-  for (const [width,height] of [[320,640],[360,740],[375,667],[390,844],[430,932],[540,900],[600,960],[760,1000],[761,1000],[768,1024],[900,800],[960,700],[961,700],[1024,768],[1180,820],[1181,820],[1280,720],[1366,680],[1440,900],[1920,1080],[2560,1300],[844,390],[932,430]]) {
+  for (const [width,height] of [[320,640],[360,740],[375,667],[390,844],[430,932],[540,900],[600,960],[760,1000],[761,1000],[768,1024],[900,800],[960,700],[961,700],[1024,768],[901,640],[1024,640],[1180,820],[1181,820],[1259,640],[1260,640],[1280,720],[1366,680],[1440,900],[1920,1080],[2560,1300],[844,390],[932,430]]) {
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const g=await page.evaluate(()=>{
